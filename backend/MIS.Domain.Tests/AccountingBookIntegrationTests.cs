@@ -87,7 +87,7 @@ public sealed class AccountingBookIntegrationTests
             Check(balances.Sum(x => x.Remaining) == 500, "advance remaining balances");
             Check(balances.Single(x => x.Id == opening.Id).Carried, "opening advance marked carried");
             var summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.CompanyIncome == 100599.75m && summary.Revenue == 0 && summary.Expenses == 400.25m && summary.CashIn == 1100 && summary.CashOut == 800.25m, "company income carries its prior balance, nets normal expenses and excludes advances");
+            Check(summary.CompanyIncome == 599.75m && summary.TotalCompanyIncome == 1000m && summary.Revenue == 0 && summary.Expenses == 400.25m && summary.CashIn == 1100 && summary.CashOut == 800.25m, "period company income excludes prior-period records and nets shared expenses");
             await bm.SaveRecurringAsync(null, new("Monthly test", 50, 1, Account("610120"), Account("110300"), new(today.Year, today.Month, 1), null, new string('n', 500)), default);
             var first = await bm.GenerateRecurringAsync(new(today.Year, today.Month), default); var second = await bm.GenerateRecurringAsync(new(today.Year, today.Month), default);
             Check(first.Created == 1 && second.Created == 0 && second.AlreadyGenerated == 1, "recurring generation is idempotent");
@@ -106,10 +106,12 @@ public sealed class AccountingBookIntegrationTests
             var legalExpense = await Create("LEGAL", 75); await Post(legalExpense);
             var otherExpense = await Create("OTHER", 25); await Post(otherExpense);
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.CompanyIncome == companyIncomeBeforeMovements + 750 && summary.Revenue == 1000 &&
-                  summary.Expenses == 1000 && summary.Categories.Single(x => x.Category == "BONUS").Amount == 50 &&
+            // Approved period-only INCOME rule; payroll bonus 25 plus standalone bonus 50 = 75.
+            Console.WriteLine($"Company income check: actual={summary.CompanyIncome}, expected={companyIncomeBeforeMovements - 250}; revenue={summary.Revenue}; expenses={summary.Expenses}; bonus={summary.Categories.Single(x => x.Category == "BONUS").Amount}; legal={summary.Categories.Single(x => x.Category == "LEGAL").Amount}");
+            Check(summary.CompanyIncome == companyIncomeBeforeMovements - 250 && summary.Revenue == 1000 &&
+                  summary.Expenses == 1000 && summary.Categories.Single(x => x.Category == "BONUS").Amount == 75 &&
                   summary.Categories.Single(x => x.Category == "LEGAL").Amount == 75,
-                "revenue increases company income while fixed, bonus, legal and other expenses decrease it");
+                "revenue is independent of company income; expenses reduce income and bonuses include payroll 25 plus standalone 50");
             var manualRevenueJournal = new JournalEntry(MIS.Infrastructure.Persistence.Configurations.FinanceSeed.LegalEntityId,
                 (await fm.GetPeriodsAsync(today.Year, default)).Single(x => x.PeriodNumber == today.Month).Id, null, "MANUAL",
                 today, today, "EGP", "Manual revenue receipt", maker.Id, now);
@@ -124,9 +126,9 @@ public sealed class AccountingBookIntegrationTests
             manualExpenseJournal.Post("ACC-MANUAL-EXPENSE", maker.Id, now, true);
             db.JournalEntries.Add(manualExpenseJournal); await db.SaveChangesAsync();
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.CompanyIncome == companyIncomeBeforeMovements + 760 && summary.Revenue == 1030 &&
+            Check(summary.CompanyIncome == companyIncomeBeforeMovements - 270 && summary.Revenue == 1030 &&
                   summary.Expenses == 1020,
-                "manual journal inflows and outflows affect company income once");
+                "manual expense journals reduce remaining income, revenue journals do not fund it");
             var manualReceipt = new JournalEntry(MIS.Infrastructure.Persistence.Configurations.FinanceSeed.LegalEntityId,
                 manualRevenueJournal.PeriodId, null, "MANUAL", today, today, "EGP", "Other manual receipt", maker.Id, now);
             manualReceipt.AddLine(Account("110300"), 40, 0, 40, 0, 1, "Other manual receipt");
@@ -140,12 +142,12 @@ public sealed class AccountingBookIntegrationTests
             manualOutflow.Post("ACC-MANUAL-OUTFLOW", maker.Id, now, true);
             db.JournalEntries.Add(manualOutflow); await db.SaveChangesAsync();
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.CompanyIncome == companyIncomeBeforeMovements + 785 && summary.Revenue == 1030 &&
+            Check(summary.CompanyIncome == companyIncomeBeforeMovements - 270 && summary.Revenue == 1030 &&
                   summary.Expenses == 1020,
-                "other manual cash receipts and outflows change company income by their net direction");
+                "manual cash receipts without INCOME records do not change company income");
             await fr.ReverseJournalAsync(fixedExpense.JournalEntryId, new("Expense correction"), default);
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.CompanyIncome == companyIncomeBeforeMovements + 885 &&
+            Check(summary.CompanyIncome == companyIncomeBeforeMovements - 170 &&
                   summary.Expenses == 920,
                 "reversing a normal expense restores its company income effect");
             var bytes = await bm.ExportAsync("all", new(From: new(today.Year, today.Month, 1), To: today), default);
@@ -168,7 +170,7 @@ public sealed class AccountingBookIntegrationTests
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
             dashboard = await fm.GetDashboardAsync(default);
             var advancesAfterIncomeAndRevenue = await bm.AdvancesAsync(new(EmployeeId: employee.Id), default);
-            Check(summary.CompanyIncome == incomeBeforeAdvance + 15000 && summary.Revenue == revenueBeforeAdvance + 5000 &&
+            Check(summary.CompanyIncome == incomeBeforeAdvance + 10000 && summary.Revenue == revenueBeforeAdvance + 5000 &&
                   dashboard.RevenueMonthToDate == revenueBeforeManualRevenue + 5000 &&
                   advancesAfterIncomeAndRevenue.TotalPaid == advancesBeforeIncomeAndRevenue.TotalPaid &&
                   advancesAfterIncomeAndRevenue.TotalRemaining == advancesBeforeIncomeAndRevenue.TotalRemaining,
@@ -176,7 +178,7 @@ public sealed class AccountingBookIntegrationTests
             await fr.ReverseJournalAsync(additionalCompanyIncome.JournalEntryId, new("test company income reversal"), default);
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
             dashboard = await fm.GetDashboardAsync(default);
-            Check(summary.CompanyIncome == incomeBeforeAdvance + 5000 && summary.Revenue == revenueBeforeAdvance + 5000 &&
+            Check(summary.CompanyIncome == incomeBeforeAdvance && summary.Revenue == revenueBeforeAdvance + 5000 &&
                   dashboard.RevenueMonthToDate == revenueBeforeManualRevenue + 5000,
                 "reversing company income changes only company income");
             await fr.ReverseJournalAsync(revenueTransaction.JournalEntryId, new("test revenue reversal"), default);
@@ -226,9 +228,10 @@ public sealed class AccountingBookIntegrationTests
             var settledTotals = await GetEmployeeAdvanceTotals();
             var advanceDetails = await bm.AdvanceDetailsAsync(independentAdvance.Id, default);
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
+            // The baseline includes the newly issued 10000 advance; settling it removes that debt.
             Check(advanceState.Repaid == 10000 && advanceState.Remaining == 0 && advanceState.Status == "SETTLED" &&
                   settledTotals.TotalPaid == totalsAfterAdvance.TotalPaid + 10000 &&
-                  settledTotals.TotalRemaining == totalsAfterAdvance.TotalRemaining &&
+                  settledTotals.TotalRemaining == totalsAfterAdvance.TotalRemaining - 10000 &&
                   advanceDetails.Payments.Count == 2 && summary.CompanyIncome == incomeBeforeAdvance && summary.Revenue == revenueBeforeAdvance,
                 "full repayment settles the advance while preserving payment history and both income totals");
 
@@ -276,7 +279,7 @@ public sealed class AccountingBookIntegrationTests
                 "edited payroll decreases company income once when paid");
             var companyIncomeBeforeCancel = (await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default)).CompanyIncome;
             var cancelledJournal = new JournalEntry(MIS.Infrastructure.Persistence.Configurations.FinanceSeed.LegalEntityId,
-                payrollPeriod.Id, null, "ACCOUNTING_OPERATION", today, today, "EGP", "Cancelled before posting", maker.Id, now);
+                manualRevenueJournal.PeriodId, null, "ACCOUNTING_OPERATION", today, today, "EGP", "Cancelled before posting", maker.Id, now);
             cancelledJournal.AddLine(Account("610100"), 10, 0, 10, 0, 1, "Cancelled before posting");
             cancelledJournal.AddLine(Account("110300"), 0, 10, 0, 10, 1, "Cancelled before posting");
             var cancelledEntry = new AccountingBookEntry(Guid.NewGuid(), "OTHER", today, 10, Account("610100"), Account("110300"),
@@ -399,6 +402,11 @@ public sealed class AccountingBookIntegrationTests
             var legacyClaim = new AccountingTransportationClaim(employee2.Id, today, 15, "Historical unlinked claim", maker.Id, now);
             legacyClaim.Approve(maker.Id, now); legacyClaim.MarkPaid(now);
             db.AccountingTransportationClaims.Add(legacyClaim); await db.SaveChangesAsync();
+            // Retire the earlier 10000 advance scenario before the independent detail/export fixture.
+            // Its reversed final repayment otherwise leaves 8000 outstanding for the same employee.
+            await bm.DeleteAsync(independentPartialPayment.Id, new(true, "Completed test scenario"), default);
+            await bm.DeleteAsync(independentFinalPayment.Id, new(true, "Completed test scenario"), default);
+            await bm.DeleteAsync(independentAdvance.Id, new(true, "Completed test scenario"), default);
             var detailedAdvance = await bm.CreateAsync(new("ADVANCE", today, 300, Account("113100"), Account("110300"), "Test advance reason", "ADV-DETAIL", employee.Id, null, Guid.NewGuid(), "BANK_TRANSFER", "Advance notes"), default);
             var partialPayment = await bm.CreateAsync(new("ADVANCE_REPAYMENT", today, 100, Account("113100"), Account("110300"), "First repayment", "PAY-001", employee.Id, detailedAdvance.Id, Guid.NewGuid(), "CASH", "Payment notes"), default);
             var secondAdvance = await bm.CreateAsync(new("ADVANCE", today, 70, Account("113100"), Account("110300"), "Independent advance", null, employee.Id, null, Guid.NewGuid(), "CASH", null), default);
@@ -465,6 +473,7 @@ public sealed class AccountingBookIntegrationTests
                   (await claimService.ListAsync(new FinanceClaimFilter(Search: "CLAIM-CANCEL", Status: "CANCELLED"), default)).TotalCount == 0,
                 "reactivating a claim returns it to Active Claims");
             await Conflict(() => claimService.ReactivateAsync(pendingCancellation.Id, default), "duplicate claim reactivation is rejected");
+            await claimService.CancelAsync(pendingCancellation.Id, "Cancel after reactivation", default);
             await Conflict(() => claimService.CancelAsync(pendingCancellation.Id, "repeat", default), "duplicate claim cancellation is rejected");
             var financialClaim = await claimService.CreateAsync(claimInput, default);
             var pendingClaims = await claimService.ListAsync(new FinanceClaimFilter(Search: "CLAIM-1", Status: "ACTIVE", Page: 1, PageSize: 1), default);

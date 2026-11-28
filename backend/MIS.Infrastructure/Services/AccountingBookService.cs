@@ -355,7 +355,7 @@ public sealed partial class AccountingBookService : IAccountingBookService
         var allRepayments = await AdvanceRepayments(relatedIds, token);
         var payments = await db.AccountingBookEntries.AsNoTracking().Where(x => x.RelatedAdvanceId == id && x.Category == "ADVANCE_REPAYMENT" &&
                 (x.JournalEntry.Status == "POSTED" || x.JournalEntry.Status == "REVERSED" || x.JournalEntry.Status == "CANCELLED"))
-            .Include(x => x.CounterAccount).Include(x => x.CreatedBy).OrderBy(x => x.TransactionDate).ThenBy(x => x.CreatedAt).ToListAsync(token);
+            .Include(x => x.JournalEntry).Include(x => x.CounterAccount).Include(x => x.CreatedBy).OrderBy(x => x.TransactionDate).ThenBy(x => x.CreatedAt).ToListAsync(token);
         var totalOutstanding = relatedAdvances.Sum(x => x.Amount - allRepayments.GetValueOrDefault(x.Id));
         var paid = allRepayments.GetValueOrDefault(id);
         var paymentRows = new List<AccountingAdvancePaymentDto>(payments.Count);

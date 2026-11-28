@@ -65,7 +65,7 @@ public sealed partial class AccountingBookService
             var summary = await SummaryAsync(from, to, token);
             Add(T("ملخص المصروفات والوارد", "Income and expense summary"), [T("البند", "Metric"), T("القيمة بالجنيه", "Amount EGP")], new List<object?[]>
             {
-                new object?[] {T("رصيد وارد الشركة", "Company income balance"), summary.CompanyIncome}, new object?[] {T("الإيرادات", "Revenue"), summary.Revenue}, new object?[] {T("إجمالي المصروفات", "Expenses"), summary.Expenses}, new object?[] {T("صافي نتيجة الإيرادات", "Net revenue result"), summary.Revenue - summary.Expenses},
+                new object?[] {T("إجمالي وارد الشركة", "Total Company Income"), summary.TotalCompanyIncome}, new object?[] {T("المتبقي من وارد الشركة", "Remaining Company Income"), summary.CompanyIncome}, new object?[] {T("الإيرادات", "Revenue"), summary.Revenue}, new object?[] {T("إجمالي المصروفات", "Expenses"), summary.Expenses}, new object?[] {T("صافي نتيجة الإيرادات", "Net revenue result"), summary.Revenue - summary.Expenses},
                 new object?[] {T("إجمالي الوارد النقدي", "Cash inflow"), summary.CashIn}, new object?[] {T("إجمالي الخارج النقدي", "Cash outflow"), summary.CashOut}, new object?[] {T("صافي الحركة النقدية", "Net cash flow"), summary.NetCashFlow},
                 new object?[] {T("سلف مصروفة", "Advances issued"), summary.AdvancesIssued}, new object?[] {T("سداد السلف", "Advance repayments"), summary.AdvanceRepayments}, new object?[] {T("رصيد السلف المتبقي", "Outstanding advances"), summary.OutstandingAdvances},
                 new object?[] {T("سلف مرحلة", "Carried advances"), summary.CarriedAdvances}, new object?[] {T("حركات تنتظر الترحيل", "Pending posting"), summary.PendingAmount}, new object?[] {T("صرف سابق بدون قيد مرتبط", "Legacy paid records without journals"), summary.LegacyPaidCount}
@@ -91,8 +91,18 @@ public sealed partial class AccountingBookService
                 [T("النوع", "Type"), T("الفئة", "Category"), T("التاريخ", "Date"), T("رقم المطالبة / القيد", "Claim / Journal Number"), T("البيان", "Description"), T("المبلغ", "Amount")],
                 detailRows);
         }
-        if (all || report == "cashbook")
+        if (all || report is "cashbook" or "company-income")
         {
+            if (report == "company-income" || report == "cashbook" && filter.Category == "INCOME")
+            {
+                var income = await SummaryAsync(from, to, token);
+                Add(T("ملخص وارد الشركة", "Company Income summary"), [T("البند", "Metric"), T("المبلغ", "Amount")],
+                [
+                    new object?[] { T("إجمالي وارد الشركة", "Total Company Income"), income.TotalCompanyIncome },
+                    new object?[] { T("إجمالي المصروفات", "Total Expenses"), income.Expenses },
+                    new object?[] { T("المتبقي من وارد الشركة", "Remaining Company Income"), income.CompanyIncome }
+                ]);
+            }
             var entries = await Filter(OperatingEntries(), new(from, to, filter.Category, filter.Status, filter.Search)).OrderBy(x => x.TransactionDate).ThenBy(x => x.CreatedAt).Take(ExportLimit + 1).ToListAsync(token);
             Add(T("المصروفات والوارد", "Accounting register"), [T("رقم المستند", "Document"), T("التاريخ", "Date"), T("البند", "Category"), T("المبلغ", "Amount"), T("البيان", "Description"), T("المرجع", "Reference"), T("الموظف", "Employee"), T("الحساب", "Account"), T("الحساب المقابل", "Counter account"), T("الحالة", "Status"), T("رقم القيد", "Journal"), T("المصدر", "Source")], entries.Select(x => { var d = Map(x); return new object?[] { d.DocumentNumber, d.TransactionDate, CategoryName(d.Category, ar), d.Amount, d.Description, d.Reference, d.EmployeeName, d.AccountCode + " · " + d.AccountName, d.CounterAccountName, StatusName(d.Status, ar), d.JournalNumber, d.SourceKey }; }));
         }

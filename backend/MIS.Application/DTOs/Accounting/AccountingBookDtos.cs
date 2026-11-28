@@ -14,7 +14,7 @@ public sealed record CreateAccountingBookEntryRequest(
     [MaxLength(160)] string? Reference, Guid? EmployeeId = null, Guid? RelatedAdvanceId = null, Guid? RequestId = null,
     [MaxLength(80)] string? PaymentMethod = null, [MaxLength(1000)] string? Notes = null);
 public sealed record AccountingBookCategoryTotalDto(string Category, decimal Amount, int Count);
-public sealed record AccountingBookSummaryDto(DateOnly From, DateOnly To, decimal CompanyIncome, decimal Revenue, decimal Expenses, decimal AdvancesIssued, decimal AdvanceRepayments, decimal CashIn, decimal CashOut, decimal NetCashFlow, decimal PendingAmount, int PendingCount, decimal OutstandingAdvances, decimal CarriedAdvances, int LegacyPaidCount, IReadOnlyList<AccountingBookCategoryTotalDto> Categories);
+public sealed record AccountingBookSummaryDto(DateOnly From, DateOnly To, decimal CompanyIncome, decimal Revenue, decimal Expenses, decimal AdvancesIssued, decimal AdvanceRepayments, decimal CashIn, decimal CashOut, decimal NetCashFlow, decimal PendingAmount, int PendingCount, decimal OutstandingAdvances, decimal CarriedAdvances, int LegacyPaidCount, IReadOnlyList<AccountingBookCategoryTotalDto> Categories, decimal TotalCompanyIncome = 0);
 /// <summary>Management profit and loss from active registered claims and existing expense calculations.</summary>
 public sealed record AccountingProfitLossDto(
     DateOnly From, DateOnly To, decimal TotalClaims, decimal TotalExpenses, decimal NetProfitLoss,

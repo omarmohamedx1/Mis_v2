@@ -4,6 +4,7 @@ import { DateControl } from '../../components/forms/DateControl';
 import { useAccountingText } from '../../features/accounting/accountingUi';
 import { AccountingExportButton, BookError, BookHeader, BookField, categories, monthRange, panel } from '../../features/accounting/bookUi';
 import { accountingBookService } from '../../features/accounting/services/accountingBookService';
+import { InvalidProfitLossReportError } from '../../features/accounting/services/validateProfitLossReport';
 import type { ProfitLossCategory, ProfitLossReport } from '../../features/accounting/types/book';
 import { getApiErrorMessage } from '../../services/apiClient';
 
@@ -15,6 +16,12 @@ export function FinanceProfitLossPage() {
   const [report, setReport] = useState<ProfitLossReport>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const refresh = () => setRevision(value => value + 1);
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -29,10 +36,12 @@ export function FinanceProfitLossPage() {
     setError('');
     accountingBookService.profitLoss(from, to)
       .then(result => { if (active) setReport(result); })
-      .catch(reason => { if (active) { setReport(undefined); setError(getApiErrorMessage(reason, a.text('تعذر تحميل التقرير.', 'Could not load the report.'))); } })
+      .catch(reason => { if (active) { setReport(undefined); setError(reason instanceof InvalidProfitLossReportError
+        ? a.text('بيانات التقرير غير صالحة أو إصدار الخدمة غير متوافق. تعذر عرض الحسابات؛ حدّث الخدمة وأعد المحاولة.', 'Report data is invalid or the service version is incompatible. Calculations cannot be displayed; update the service and retry.')
+        : getApiErrorMessage(reason, a.text('تعذر تحميل التقرير.', 'Could not load the report.'))); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [from, to, a.ar]);
+  }, [from, to, a.ar, revision]);
 
   const categoryName = (category: string) => category === 'CLAIMS' ? a.text('المطالبات', 'Claims') : categories[category]?.[a.ar ? 0 : 1] ?? category.replaceAll('_', ' ');
   const claimCategories = report?.claimCategories ?? [];
