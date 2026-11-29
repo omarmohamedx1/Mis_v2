@@ -13,6 +13,7 @@ export interface ModuleNavigationItem {
   icon: LucideIcon;
   label: string;
   to: string;
+  activePaths?: readonly string[];
 }
 
 interface ModuleLayoutShellProps {
@@ -78,7 +79,7 @@ export function ModuleLayoutShell(props: ModuleLayoutShellProps) {
   }, [props.navigation]);
   const currentNavigationItem = [...props.navigation]
     .sort((left, right) => right.to.length - left.to.length)
-    .find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`));
+    .find((item) => location.pathname === item.to || location.pathname.startsWith(`${item.to}/`) || item.activePaths?.includes(location.pathname));
   const CollapseIcon = collapsed
     ? (props.isRtl ? ChevronLeft : ChevronRight)
     : (props.isRtl ? ChevronRight : ChevronLeft);
@@ -137,10 +138,10 @@ export function ModuleLayoutShell(props: ModuleLayoutShellProps) {
                 <span>{group.label}</span><ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 transition-transform ${expanded ? '' : '-rotate-90 rtl:rotate-90'}`} />
               </button> : null}
               <div className="space-y-0.5" hidden={!expanded} id={groupId}>
-                {group.items.map(({ to, label, icon: Icon }) => <NavLink aria-label={label} to={to} data-tooltip={label} onClick={() => setOpen(false)} className={({ isActive }) => linkClass(isActive)} key={to}>
+                {group.items.map(({ to, label, icon: Icon, activePaths }) => <NavLink aria-label={label} to={to} data-tooltip={label} onClick={() => setOpen(false)} className={({ isActive }) => linkClass(isActive || !!activePaths?.includes(location.pathname))} key={to}>
                   {({ isActive }) => <>
-                    {isActive ? <span aria-hidden="true" className={`absolute inset-y-2 start-0 w-[3px] rounded-full ${chrome.accent}`} /> : null}
-                    <Icon aria-hidden="true" className={`h-[18px] w-[18px] shrink-0 ${isActive ? chrome.icon : 'text-mis-muted group-hover:text-slate-600'}`} />
+                    {(isActive || activePaths?.includes(location.pathname)) ? <span aria-hidden="true" className={`absolute inset-y-2 start-0 w-[3px] rounded-full ${chrome.accent}`} /> : null}
+                    <Icon aria-hidden="true" className={`h-[18px] w-[18px] shrink-0 ${(isActive || activePaths?.includes(location.pathname)) ? chrome.icon : 'text-mis-muted group-hover:text-slate-600'}`} />
                     <span className="module-sidebar-label min-w-0 leading-5">{label}</span>
                   </>}
                 </NavLink>)}

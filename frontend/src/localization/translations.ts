@@ -1,3 +1,4 @@
+import { companyExpensesTranslations } from './companyExpensesTranslations';
 import { coreHrTranslations } from './coreHrTranslations';
 import { financeAdvancesTranslations } from './financeAdvancesTranslations';
 import { datePickerTranslations } from './datePickerTranslations';
@@ -28,6 +29,7 @@ export const translations = {
     ...coreHrTranslations.en,
     ...financeAdvancesTranslations.en,
     ...datePickerTranslations.en,
+    ...companyExpensesTranslations.en,
   },
   ar: {
     socialInsurance: 'التأمينات الاجتماعية',
@@ -54,6 +56,7 @@ export const translations = {
     ...coreHrTranslations.ar,
     ...financeAdvancesTranslations.ar,
     ...datePickerTranslations.ar,
+    ...companyExpensesTranslations.ar,
   }
 } as const;
 

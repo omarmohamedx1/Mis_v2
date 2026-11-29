@@ -1,3 +1,6 @@
+import { useLocalization } from '../../context/LocalizationContext';
+import { useLocation } from 'react-router-dom';
+import { useCompanyExpenses } from './CompanyExpensesContext';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Button } from '../../components/common/Button';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -15,6 +18,8 @@ import type { Advance, BookCreate } from './types/book';
 import { getApiErrorMessage } from '../../services/apiClient';
 
 export function BookEntryForm({ open, category = 'PETTY', advance, onClose, onSaved }: { open: boolean; category?: string; advance?: Advance; onClose: () => void; onSaved: () => void }) {
+  const { t } = useLocalization();
+  const workspace = useCompanyExpenses(); const { pathname } = useLocation();
   const a = useAccountingText(); const [accounts, setAccounts] = useState<FinanceAccount[]>([]); const [employees, setEmployees] = useState<AccountingLookupEmployee[]>([]);
   const [form, setForm] = useState<BookCreate>({ category, amount: 0, transactionDate: cairoToday(), accountId: '', counterAccountId: '', description: '' });
   const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [review, setReview] = useState(false); const [loaded, setLoaded] = useState(false);
@@ -24,23 +29,25 @@ export function BookEntryForm({ open, category = 'PETTY', advance, onClose, onSa
     Promise.all([financeService.accounts(), accountingService.employees()]).then(([acc, emp]) => {
       if (!active) return; setAccounts(acc); setEmployees(emp);
       const cat = advance ? 'ADVANCE_REPAYMENT' : manualCategories.includes(category) ? category : 'PETTY';
-      setForm({ category: cat, transactionDate: cairoToday(), amount: 0, accountId: advance?.accountId ?? acc.find(x => x.code === categories[cat][2])?.id ?? '', counterAccountId: acc.find(x => x.code === (cat === 'CARRIED_ADVANCE' ? '310100' : '110300'))?.id ?? '', description: advance ? `${a.text('سداد سلفة', 'Repayment')} ${advance.documentNumber}` : '', employeeId: advance?.employeeId, relatedAdvanceId: advance?.id, requestId: crypto.randomUUID() }); setLoaded(true);
+      setForm((workspace?.drafts.current.get(pathname) as BookCreate | undefined) ?? { category: cat, transactionDate: cairoToday(), amount: 0, accountId: advance?.accountId ?? acc.find(x => x.code === categories[cat][2])?.id ?? '', counterAccountId: acc.find(x => x.code === (cat === 'CARRIED_ADVANCE' ? '310100' : '110300'))?.id ?? '', description: advance ? `${a.text('سداد سلفة', 'Repayment')} ${advance.documentNumber}` : '', employeeId: advance?.employeeId, relatedAdvanceId: advance?.id, requestId: crypto.randomUUID() }); setLoaded(true);
     }).catch(e => { if (active) setError(getApiErrorMessage(e, a.text('تعذر تحميل الحسابات والموظفين', 'Could not load accounts and employees'))); });
     return () => { active = false; };
   }, [open, category, advance]);
+  useEffect(() => { if (open && loaded) workspace?.drafts.current.set(pathname, form); }, [open, loaded, form, pathname, workspace?.drafts]);
+  const close = () => { setLoaded(false); workspace?.drafts.current.delete(pathname); onClose(); };
   const cash = form.category !== 'CARRIED_ADVANCE'; const isAdvance = ['ADVANCE', 'CARRIED_ADVANCE', 'ADVANCE_REPAYMENT'].includes(form.category);
   const accountType = isAdvance ? 'ASSET' : form.category === 'INCOME' ? 'LIABILITY' : form.category === 'REVENUE' ? 'REVENUE' : 'EXPENSE';
   const usable = accounts.filter(x => x.isActive && x.postingAllowed && !x.controlAccountType);
   const changeCategory = (cat: string) => setForm({ ...form, category: cat, accountId: accounts.find(x => x.code === categories[cat][2])?.id ?? '', counterAccountId: accounts.find(x => x.code === (cat === 'CARRIED_ADVANCE' ? '310100' : '110300'))?.id ?? '', employeeId: undefined, relatedAdvanceId: undefined });
   const save = async () => {
     if (busy) return; setBusy(true); setError('');
-    try { await accountingBookService.create(form); setReview(false); onClose(); onSaved(); }
+    try { await accountingBookService.create(form); setReview(false); close(); onSaved(); }
     catch (e) { setError(getApiErrorMessage(e, a.text('تعذر حفظ الحركة', 'Could not save entry'))); }
     finally { setBusy(false); }
   };
   const submit = (e: FormEvent) => { e.preventDefault(); setError(''); setReview(true); };
   return <>
-    <Modal open={open && !review} onClose={onClose} title={a.text('تسجيل حركة محاسبية', 'New accounting entry')} description={a.text('راجع المبلغ والبيانات ثم أكد التسجيل؛ تتحدث الأرصدة والإجماليات مباشرة.', 'Review the details and confirm. Balances and totals update immediately.')} size="lg">
+    <Modal open={open && !review} onClose={close} title={a.text('تسجيل حركة محاسبية', 'New accounting entry')} description={a.text('راجع المبلغ والبيانات ثم أكد التسجيل؛ تتحدث الأرصدة والإجماليات مباشرة.', 'Review the details and confirm. Balances and totals update immediately.')} size="lg">
       <BookError error={error} />
       {!loaded ? <p className="p-5 text-slate-500">{a.text('جار تحميل البيانات…', 'Loading…')}</p> : <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2">
         <BookField label={a.text('البند', 'Category')}><ProfessionalSelect className="field" disabled={!!advance} value={form.category} onChange={e => changeCategory(e.target.value)}>{manualCategories.filter(x => x !== 'ADVANCE_REPAYMENT' || !!advance).map(x => <option key={x} value={x}>{categories[x][a.ar ? 0 : 1]}</option>)}</ProfessionalSelect></BookField>
@@ -53,7 +60,7 @@ export function BookEntryForm({ open, category = 'PETTY', advance, onClose, onSa
         <BookField label={a.text('المرجع / رقم المستند (اختياري)', 'Reference (optional)')}><input className="field" maxLength={160} value={form.reference ?? ''} onChange={e => setForm({ ...form, reference: e.target.value })} /></BookField>
         {advance && <p className="self-center text-sm text-mis-primary">{advance.documentNumber} · {a.text('المتبقي', 'Outstanding')}: {a.money(advance.remaining)}</p>}
         {form.category === 'CARRIED_ADVANCE' && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 sm:col-span-2">{a.text('استخدمها لإدخال سلفة سابقة غير مسجلة فقط. السلف المسجلة تُرحّل تلقائياً في كشف الأرصدة دون تسجيلها مرة أخرى.', 'Only enter a previously unrecorded advance here. Existing advances carry forward automatically. Only the opening balance is posted; no new cash payment is recorded.')}</p>}
-        <div className="flex gap-2 sm:col-span-2"><Button type="submit" fullWidth={false}>{a.text('مراجعة البيانات', 'Review details')}</Button><Button type="button" variant="outline" fullWidth={false} onClick={onClose}>{a.text('إلغاء', 'Cancel')}</Button></div>
+        <div className="flex flex-wrap gap-2 sm:col-span-2">{workspace && <Button type="button" variant="outline" fullWidth={false} onClick={() => { setLoaded(false); onClose(); }}>{t('workspaceKeepDraft')}</Button>}<Button type="submit" fullWidth={false}>{a.text('مراجعة البيانات', 'Review details')}</Button><Button type="button" variant="outline" fullWidth={false} onClick={close}>{a.text('إلغاء', 'Cancel')}</Button></div>
       </form>}
     </Modal>
     <ConfirmDialog open={open && review} onCancel={() => setReview(false)} onConfirm={() => void save()} isConfirming={busy} confirmVariant="primary" confirmLabel={a.text('تأكيد التسجيل', 'Confirm recording')} title={a.text('هل المبلغ والبيانات صحيحة؟', 'Confirm amount and details')} message={<div className="space-y-3"><BookError error={error} /><p className="text-2xl font-bold text-mis-navy">{a.money(form.amount)}</p><p>{categories[form.category]?.[a.ar ? 0 : 1]} · {form.transactionDate}</p><p className="break-words">{form.description}</p><p>{employees.find(x => x.id === form.employeeId)?.fullName}</p><p>{accounts.find(x => x.id === form.accountId) && name(accounts.find(x => x.id === form.accountId)!)}</p><p>{accounts.find(x => x.id === form.counterAccountId) && name(accounts.find(x => x.id === form.counterAccountId)!)}</p>{form.reference && <p>{a.text('المرجع', 'Reference')}: {form.reference}</p>}</div>} />

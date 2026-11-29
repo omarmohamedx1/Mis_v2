@@ -1,9 +1,8 @@
-import { Banknote, BarChart3, CalendarRange, Car, FileSpreadsheet, LayoutDashboard, Percent, ReceiptText, ShieldCheck, UsersRound, Wallet, WalletCards } from 'lucide-react';
+import { Banknote, BarChart3, Car, FileSpreadsheet, LayoutDashboard, Percent, ReceiptText, ShieldCheck, UsersRound, Wallet, WalletCards } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLocalization } from '../../context/LocalizationContext';
 import { ModuleLayoutShell, type ModuleNavigationItem } from './ModuleLayoutShell';
-import { categories } from '../../features/accounting/bookUi';
 
 export function FinanceLayout() {
   const { language, isRtl, setLanguage, t } = useLocalization();
@@ -15,9 +14,7 @@ export function FinanceLayout() {
   const canViewClaims = user?.roles.includes('Admin') || user?.permissions.includes('*') || user?.permissions.includes('finance.claims.view');
   const navigation: ModuleNavigationItem[] = [
     { to: '/finance/dashboard', icon: LayoutDashboard, label: ar ? 'لوحة المالية' : 'Finance dashboard', group: finance },
-    { to: '/finance/expenses', icon: ReceiptText, label: ar ? 'إيرادات' : 'Revenue', group: ar ? 'مصروفات الشركة' : 'Company expenses' },
-    ...(['PETTY', 'FIXED', 'BONUS', 'LEGAL', 'INCOME', 'REVENUE'] as const).map((key) => ({ to: '/finance/' + ({ PETTY: 'petty-expenses', FIXED: 'fixed-expenses', BONUS: 'bonuses', LEGAL: 'judicial-expenses', INCOME: 'income', REVENUE: 'revenue' }[key]), icon: Wallet, label: key === 'REVENUE' ? (ar ? 'سجل المصاريف والوارد' : 'Expenses & income register') : categories[key][ar ? 0 : 1], group: ar ? 'مصروفات الشركة' : 'Company expenses' })),
-    { to: '/finance/recurring', icon: CalendarRange, label: ar ? 'إعداد المصاريف الثابتة' : 'Recurring expense settings', group: ar ? 'مصروفات الشركة' : 'Company expenses' },
+    { to: '/finance/expenses', icon: ReceiptText, label: t('companyWorkspace'), activePaths: ['/finance/petty-expenses', '/finance/fixed-expenses', '/finance/bonuses', '/finance/judicial-expenses', '/finance/income', '/finance/revenue', '/finance/recurring'], group: finance },
     ...(canViewClaims ? [{ to: '/finance/claims', icon: FileSpreadsheet, label: ar ? 'المطالبات' : 'Claims', group: finance }] : []),
     { to: '/finance/advances', icon: WalletCards, label: t('advancesTitle'), group: payroll },
     { to: '/finance/carried-advances', icon: WalletCards, label: t('carriedAdvancesTitle'), group: payroll },

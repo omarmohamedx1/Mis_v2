@@ -23,6 +23,9 @@ interface ProfessionalDateInputProps {
   ariaDescribedBy?: string;
   comfortable?: boolean;
   inputRef?: Ref<HTMLInputElement>;
+  openOnInputClick?: boolean;
+  onValidityChange?: (valid: boolean) => void;
+  todayValue?: string;
 }
 
 const pad = (value: number) => String(value).padStart(2, '0');
@@ -70,7 +73,7 @@ function hasTime(value: string) {
 }
 
 export function ProfessionalDateInput({
-  id, name, value, defaultValue, onChange, mode = 'date', required, min, max, disabled, className = '', ariaLabel, ariaInvalid, ariaDescribedBy, comfortable = false, inputRef,
+  id, name, value, defaultValue, onChange, mode = 'date', required, min, max, disabled, className = '', ariaLabel, ariaInvalid, ariaDescribedBy, comfortable = false, inputRef, openOnInputClick = false, onValidityChange, todayValue,
 }: ProfessionalDateInputProps) {
   const { language, isRtl, t } = useLocalization();
   const root = useRef<HTMLDivElement>(null);
@@ -81,13 +84,13 @@ export function ProfessionalDateInput({
   const current = controlled ? value ?? '' : internal;
   const selected = parseValue(current);
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState(() => selected ?? new Date());
+  const [view, setView] = useState(() => selected ?? parseValue(todayValue) ?? new Date());
   const [hour, setHour] = useState(() => pad(selected?.getHours() ?? 9));
   const [minute, setMinute] = useState(() => pad(selected?.getMinutes() ?? 0));
   const [draft, setDraft] = useState(() => formatTyped(selected, mode));
   const overlayId = useId(); const owners = useOverlayOwners(overlayId);
   const position = useFloatingPanel(open, root, popup, 360);
-  useOverlayLayer(overlayId, open, () => { setOpen(false); root.current?.querySelector<HTMLElement>('input:not([tabindex="-1"]),button')?.focus(); });
+  useOverlayLayer(overlayId, open, () => { setOpen(false); root.current?.querySelector<HTMLElement>(openOnInputClick ? 'button' : 'input:not([tabindex="-1"]),button')?.focus(); });
   useFocusBoundary(overlayId, open, popup);
 
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
@@ -152,6 +155,7 @@ export function ProfessionalDateInput({
   }, [minute]);
 
   const emit = (date: Date | null, close = mode === 'date') => {
+    onValidityChange?.(true);
     if (date && mode === 'datetime') {
       setHour(pad(date.getHours()));
       setMinute(pad(date.getMinutes()));
@@ -175,6 +179,7 @@ export function ProfessionalDateInput({
       if (commitEmpty) emit(null, false);
       return false;
     }
+    if (onValidityChange && !/^(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})$/.test(westernDigits(trimmed))) return false;
     const parsed = parseValue(trimmed);
     if (!parsed || !inRange(parsed)) return false;
     if (mode === 'datetime' && !hasTime(trimmed)) {
@@ -231,7 +236,7 @@ export function ProfessionalDateInput({
         <ProfessionalSelect aria-label={labels.month} className="date-month h-10 min-h-10 py-1 min-w-0 flex-1 rounded-xl border border-mis-control bg-white px-2 text-sm font-semibold text-mis-navy outline-none focus:border-mis-blue" onChange={(event) => setView(new Date(view.getFullYear(), Number(event.target.value), 1))} value={view.getMonth()}>
           {months.map((label, index) => <option key={label} value={index}>{label}</option>)}
         </ProfessionalSelect>
-        <div className="date-year w-20 shrink-0">
+        <div className={`date-year shrink-0 ${openOnInputClick ? 'w-24' : 'w-20'}`}>
           <ProfessionalSelect aria-label={labels.year} className="h-10 min-h-10 w-full rounded-xl px-2 py-1 text-sm font-bold tabular-nums" value={view.getFullYear()} onChange={(event) => jumpYear(Number(event.target.value))}>
             {[...new Set([...years, view.getFullYear()])].sort((a, b) => a - b).map(year => <option key={year} value={year}>{year}</option>)}
           </ProfessionalSelect>
@@ -245,7 +250,7 @@ export function ProfessionalDateInput({
         {days.map((day) => {
           const key = isoDate(day);
           const active = selected && key === isoDate(selected);
-          const today = key === isoDate(new Date());
+          const today = key === (todayValue ?? isoDate(new Date()));
           const outside = day.getMonth() !== view.getMonth();
           return (
             <button
@@ -279,7 +284,7 @@ export function ProfessionalDateInput({
         </div>
       ) : null}
       <div className="mt-4 flex items-center gap-2 border-t border-mis-border pt-3">
-        <button disabled={!inRange(new Date())} className="min-h-9 rounded-lg px-3 py-2 text-xs font-bold text-mis-primary hover:bg-mis-pale disabled:cursor-not-allowed disabled:opacity-40" onClick={() => { const now = new Date(); setView(now); setHour(pad(now.getHours())); setMinute(pad(Math.floor(now.getMinutes() / 5) * 5)); emit(now, mode === 'date'); }} type="button">{labels.today}</button>
+        <button disabled={!inRange(parseValue(todayValue) ?? new Date())} className="min-h-9 rounded-lg px-3 py-2 text-xs font-bold text-mis-primary hover:bg-mis-pale disabled:cursor-not-allowed disabled:opacity-40" onClick={() => { const now = parseValue(todayValue) ?? new Date(); setView(now); setHour(pad(now.getHours())); setMinute(pad(Math.floor(now.getMinutes() / 5) * 5)); emit(now, mode === 'date'); }} type="button">{labels.today}</button>
         <button className="min-h-9 rounded-lg px-3 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100" onClick={() => emit(null)} type="button">{labels.clear}</button>
         {mode === 'datetime' ? <button className="ms-auto min-h-9 rounded-lg bg-mis-primary px-4 py-2 text-xs font-bold text-white" onClick={applyTime} type="button">{labels.done}</button> : null}
       </div>
@@ -306,7 +311,10 @@ export function ProfessionalDateInput({
           ref={inputRef}
           onBlur={() => {
             typing.current = false;
-            if (!applyTyped(draft, true)) setDraft(formatTyped(parseValue(current), mode));
+            if (!applyTyped(draft, true)) {
+              if (onValidityChange) onValidityChange(false);
+              else setDraft(formatTyped(parseValue(current), mode));
+            }
           }}
           onChange={(event) => {
             typing.current = true;
@@ -314,8 +322,16 @@ export function ProfessionalDateInput({
             // two digits of a four-digit year as a complete year (20 -> 2020)
             // and rewrites the text before the user can finish typing 2026.
             setDraft(event.target.value);
+            if (onValidityChange) {
+              const raw = westernDigits(event.target.value).trim();
+              const parsed = /^(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})$/.test(raw) ? parseValue(raw) : null;
+              const valid = !!parsed && inRange(parsed);
+              onValidityChange(valid);
+              if (valid && parsed) onChange?.(isoDate(parsed));
+            }
           }}
           onFocus={() => { typing.current = true; }}
+          onClick={() => { if (openOnInputClick) setOpen(true); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();

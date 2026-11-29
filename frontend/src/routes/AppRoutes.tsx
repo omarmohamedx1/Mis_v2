@@ -26,6 +26,7 @@ const HrAttendancePage = lazy(() => import('../pages/hr/HrAttendancePage').then(
 const HrAttendanceImportPage = lazy(() => import('../pages/hr/HrAttendanceImportPage').then((module) => ({ default: module.HrAttendanceImportPage })));
 const HrLeavesPage = lazy(() => import('../pages/hr/HrLeavesPage').then((module) => ({ default: module.HrLeavesPage })));
 const HrCalendarPage = lazy(() => import('../pages/hr/HrCalendarPage').then((module) => ({ default: module.HrCalendarPage })));
+const CompanyExpensesWorkspace = lazy(() => import('../pages/accounting/CompanyExpensesWorkspace').then(module => ({ default: module.CompanyExpensesWorkspace })));
 const HrReportsPage = lazy(() => import('../pages/hr/HrReportsPage').then((module) => ({ default: module.HrReportsPage })));
 const HrPayrollPage = lazy(() => import('../pages/hr/HrPayrollPage').then((module) => ({ default: module.HrPayrollPage })));
 const HrDelegationsPage = lazy(() => import('../pages/hr/HrDelegationsPage').then((module) => ({ default: module.HrDelegationsPage })));
@@ -190,17 +191,20 @@ export function AppRoutes() {
         <Route path="/finance" element={<FinanceRouteBoundary />}>
           <Route path="dashboard" element={<AccountingOverviewPage />} />
           <Route path="ledger-dashboard" element={<FinanceDashboardPage />} />
-          <Route path="expenses" element={<AccountingBookPage />} />
-          <Route path="petty-expenses" element={<AccountingBookPage />} />
-          <Route path="fixed-expenses" element={<AccountingBookPage />} />
-          <Route path="bonuses" element={<AccountingBookPage />} />
-          <Route path="judicial-expenses" element={<AccountingBookPage />} />
-          <Route path="income" element={<AccountingBookPage />} />
-          <Route path="revenue" element={<AccountingBookPage />} />
+          <Route element={<CompanyExpensesWorkspace />}>
+            <Route path="expenses" element={null} />
+            <Route path="expenses/ledger" element={<AccountingBookPage key="ledger" workspaceCategory="" />} />
+            <Route path="petty-expenses" element={<AccountingBookPage key="petty" workspaceCategory="PETTY" />} />
+            <Route path="fixed-expenses" element={<AccountingBookPage key="fixed" workspaceCategory="FIXED" />} />
+            <Route path="bonuses" element={<AccountingBookPage key="bonuses" workspaceCategory="BONUS" />} />
+            <Route path="judicial-expenses" element={<AccountingBookPage key="judicial" workspaceCategory="LEGAL" />} />
+            <Route path="income" element={<AccountingBookPage key="income" workspaceCategory="INCOME" />} />
+            <Route path="revenue" element={<AccountingBookPage key="revenue" workspaceCategory="REVENUE" />} />
+            <Route path="recurring" element={<AccountingRecurringPage />} />
+          </Route>
           <Route path="claims" element={<FinanceClaimsPage />} />
           <Route path="advances" element={<AccountingAdvancesPage />} />
           <Route path="carried-advances" element={<AccountingAdvancesPage />} />
-          <Route path="recurring" element={<AccountingRecurringPage />} />
           <Route path="commission-calculation" element={<AccountingCommissionCalculationPage />} />
           <Route path="exports" element={<AccountingExportsPage />} />
 

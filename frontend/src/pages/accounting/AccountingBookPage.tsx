@@ -12,38 +12,53 @@ import { BookEntryForm } from '../../features/accounting/BookEntryForm';
 import { accountingBookService as service } from '../../features/accounting/services/accountingBookService';
 import type { BookEntry, BookPage, BookSummary } from '../../features/accounting/types/book';
 import { getApiErrorMessage } from '../../services/apiClient';
+import { useCompanyExpenses } from '../../features/accounting/CompanyExpensesContext';
+import { useLocalization } from '../../context/LocalizationContext';
+import type { TranslationKey } from '../../localization/translations';
+import { validWorkspaceRange } from '../../features/accounting/workspaceDates';
 
-export function AccountingBookPage() {
-  const a = useAccountingText(); const { pathname } = useLocation(); const defaultCategory = Object.keys(categoryPaths).find(x => '/finance/' + categoryPaths[x] === pathname) ?? '';
-  const [range, setRange] = useState(monthRange); const [category, setCategory] = useState(defaultCategory === 'OTHER' ? '' : defaultCategory); const [status, setStatus] = useState(''); const [search, setSearch] = useState(''); const query = useDebounced(search);
-  const [page, setPage] = useState(1); const [data, setData] = useState<BookPage>(); const [error, setError] = useState(''); const [refresh, setRefresh] = useState(0); const [loading, setLoading] = useState(false); const [create, setCreate] = useState(false);
-  const [incomeSummary, setIncomeSummary] = useState<BookSummary>();
+const workspaceTitles: Record<string, TranslationKey> = { PETTY: 'workspacePetty', FIXED: 'workspaceFixed', BONUS: 'workspaceBonuses', LEGAL: 'workspaceJudicial', REVENUE: 'workspaceRevenue', INCOME: 'workspaceCompanyIncome' };
+
+export function AccountingBookPage({ workspaceCategory }: { workspaceCategory?: string }) {
+  const workspace = useCompanyExpenses(); const { t } = useLocalization();
+  const a = useAccountingText(); const { pathname } = useLocation(); const defaultCategory = workspaceCategory ?? (Object.keys(categoryPaths).find(x => '/finance/' + categoryPaths[x] === pathname) ?? '');
+  const [localRange, setRange] = useState(monthRange); const range = workspace?.range ?? localRange;
+  const savedFilters = workspace?.drafts.current.get(`filters:${pathname}`) as { category: string; status: string; search: string; pagination: { key: string; page: number } } | undefined;
+  const [category, setCategory] = useState(savedFilters?.category ?? (defaultCategory === 'OTHER' ? '' : defaultCategory)); const [status, setStatus] = useState(savedFilters?.status ?? ''); const [search, setSearch] = useState(savedFilters?.search ?? ''); const query = useDebounced(search);
+  const filterKey = JSON.stringify([range.from, range.to, category, status, query]);
+  const [pagination, setPagination] = useState(savedFilters?.pagination ?? { key: filterKey, page: 1 });
+  const page = pagination.key === filterKey ? pagination.page : 1;
+  const setPage = (next: number | ((value: number) => number)) => setPagination({ key: filterKey, page: typeof next === 'function' ? next(page) : next });
+  useEffect(() => { workspace?.drafts.current.set(`filters:${pathname}`, { category, status, search, pagination }); }, [category, status, search, pagination, pathname, workspace?.drafts]);
+  const [data, setData] = useState<BookPage>(); const [error, setError] = useState(''); const [refresh, updateRefresh] = useState(0); const [loading, setLoading] = useState(false); const [create, setCreate] = useState(() => !!workspace?.drafts.current.has(pathname));
+  const setRefresh = (updater: (value: number) => number) => { updateRefresh(updater); workspace?.refresh(); };
+  const [localIncomeSummary, setIncomeSummary] = useState<BookSummary>(); const incomeSummary = workspace ? workspace.summary : localIncomeSummary;
   const isIncome = defaultCategory === 'INCOME';
   useEffect(() => {
-    if (!isIncome) return;
+    if (workspace || !isIncome) return;
     const reload = () => setRefresh(value => value + 1);
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);
   }, [isIncome]);
   const [pending, setPending] = useState<{ row: BookEntry; action: string }>(); const [busy, setBusy] = useState(false);
-  useEffect(() => { setCategory(defaultCategory === 'OTHER' ? '' : defaultCategory); setPage(1); }, [defaultCategory]);
-  useEffect(() => { setPage(1); }, [range, category, status, query]);
+  useEffect(() => { if (!workspace) { setCategory(defaultCategory === 'OTHER' ? '' : defaultCategory); setPage(1); } }, [defaultCategory]);
   const filter = { ...range, category: category || undefined, status: status || undefined, search: query || undefined };
   useEffect(() => {
     let active = true; setLoading(true); setError(''); setIncomeSummary(undefined);
+    if (!validWorkspaceRange(range)) { setLoading(false); setData(undefined); return; }
     Promise.all([service.entries({ ...range, category: category || undefined, status: status || undefined, search: query || undefined, page }),
-      isIncome ? service.summary(range.from, range.to) : Promise.resolve(undefined)])
+      isIncome && !workspace ? service.summary(range.from, range.to) : Promise.resolve(undefined)])
       .then(([entries, summary]) => { if (active) { setData(entries); setIncomeSummary(summary); } })
       .catch(e => { if (active) { setData(undefined); setIncomeSummary(undefined); setError(getApiErrorMessage(e, a.text('تعذر تحميل الحركات', 'Could not load entries'))); } }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [range, category, status, query, page, refresh, isIncome]);
+  }, [range, category, status, query, page, refresh, isIncome, workspace?.revision]);
   const actionLabel = (_action: string) => a.text('تأكيد التسجيل', 'Confirm recording');
   const act = async () => { if (!pending || busy) return; setBusy(true); setError(''); try { await service.action(pending.row.id, pending.action); setPending(undefined); setRefresh(x => x + 1); } catch (e) { setError(getApiErrorMessage(e, a.text('تعذر تنفيذ الإجراء', 'Action failed'))); } finally { setBusy(false); } };
   return <div className="space-y-6">
-    <BookHeader title={defaultCategory === 'REVENUE' ? a.text('سجل المصاريف والوارد', 'Expenses & income register') : defaultCategory && defaultCategory !== 'OTHER' ? categories[defaultCategory][a.ar ? 0 : 1] : a.text('إيرادات', 'Revenue')} description={a.text('راجع المبلغ والبيانات وأكّد مرة واحدة؛ تُسجل الحركة وتتحدث الأرصدة فورًا.', 'Confirm the amount and details once to record the entry and update totals.')}><AccountingExportButton report={isIncome ? "company-income" : "cashbook"} filter={filter} /><AddButton onClick={() => setCreate(true)}>{a.text('حركة جديدة', 'New entry')}</AddButton></BookHeader>
+    <BookHeader title={workspace ? t(workspaceTitles[defaultCategory] ?? 'workspaceLedger') : defaultCategory && defaultCategory !== 'OTHER' ? categories[defaultCategory][a.ar ? 0 : 1] : t('workspaceLedger')} description={a.text('راجع المبلغ والبيانات وأكّد مرة واحدة؛ تُسجل الحركة وتتحدث الأرصدة فورًا.', 'Confirm the amount and details once to record the entry and update totals.')}><AccountingExportButton report={isIncome ? "company-income" : "cashbook"} filter={filter} disabled={!validWorkspaceRange(range)} /><AddButton onClick={() => setCreate(true)}>{a.text('حركة جديدة', 'New entry')}</AddButton></BookHeader>
     <BookError error={error} />
     <div className="grid gap-3 sm:grid-cols-3"><AccountingKpi label={isIncome ? a.text('إجمالي وارد الشركة', 'Total Company Income') : a.text('عدد الحركات المطابقة', 'Matching entries')} value={isIncome ? incomeSummary ? a.money(incomeSummary.totalCompanyIncome) : '—' : data ? a.number(data.totalCount) : '—'} /><AccountingKpi label={isIncome ? a.text('إجمالي المصروفات', 'Total Expenses') : a.text('مجموع المبالغ حسب التصفية', 'Filtered amounts')} value={isIncome ? incomeSummary ? a.money(incomeSummary.expenses) : '—' : data ? a.money(data.totalAmount) : '—'} hint={isIncome ? a.text('إجمالي المصروفات المرحلة والمصروفة خلال الفترة المحددة.', 'Posted and paid expenses for the selected period.') : a.text('يشمل الحالات المختارة؛ الإجماليات المالية في لوحة الملخص.', 'Includes selected statuses. Financial totals are on the overview.')} /><div className={panel}><p className="text-sm text-slate-500">{isIncome ? a.text('المتبقي من وارد الشركة', 'Remaining Company Income') : a.text('الرقابة والمراجعة', 'Review controls')}</p><p className="mt-3 text-sm leading-6">{isIncome ? incomeSummary ? a.money(incomeSummary.companyIncome) : '—' : a.text('تأكيد واحد للتسجيل. لو دخلت حركة بالخطأ، راجع تفاصيلها وأكّد حذفها لتتحدث الأرصدة تلقائيًا.', 'Confirm to record. Delete an incorrect entry after reviewing its amount and details.')}</p></div></div>
-    <div className={`${panel} space-y-4`}><DateRange {...range} onChange={(from, to) => setRange({ from, to })} /><div className="flex flex-wrap gap-3"><input className="field min-w-48 flex-1" aria-label={a.text('بحث', 'Search')} placeholder={a.text('بحث بالمستند أو البيان أو الموظف', 'Search document, description or employee')} value={search} onChange={e => setSearch(e.target.value)} /><ProfessionalSelect className="field sm:w-56" value={category} onChange={e => setCategory(e.target.value)}><option value="">{a.text('كل البنود', 'All categories')}</option>{Object.entries(categories).map(([key, labels]) => <option key={key} value={key}>{labels[a.ar ? 0 : 1]}</option>)}</ProfessionalSelect><ProfessionalSelect className="field sm:w-48" value={status} onChange={e => setStatus(e.target.value)}><option value="">{a.text('كل الحالات', 'All statuses')}</option>{['POSTED', 'UNRECORDED', 'REVERSED', 'CANCELLED'].map(x => <option key={x} value={x}>{a.status(x)}</option>)}</ProfessionalSelect></div></div>
+    <div className={`${panel} space-y-4`}>{!workspace && <DateRange {...range} onChange={(from, to) => setRange({ from, to })} />}<div className="flex flex-wrap gap-3"><input className="field min-w-48 flex-1" aria-label={a.text('بحث', 'Search')} placeholder={a.text('بحث بالمستند أو البيان أو الموظف', 'Search document, description or employee')} value={search} onChange={e => setSearch(e.target.value)} /><ProfessionalSelect className="field sm:w-56" value={category} onChange={e => setCategory(e.target.value)}><option value="">{a.text('كل البنود', 'All categories')}</option>{Object.entries(categories).map(([key, labels]) => <option key={key} value={key}>{labels[a.ar ? 0 : 1]}</option>)}</ProfessionalSelect><ProfessionalSelect className="field sm:w-48" value={status} onChange={e => setStatus(e.target.value)}><option value="">{a.text('كل الحالات', 'All statuses')}</option>{['POSTED', 'UNRECORDED', 'REVERSED', 'CANCELLED'].map(x => <option key={x} value={x}>{a.status(x)}</option>)}</ProfessionalSelect></div></div>
     <div className="overflow-hidden rounded-2xl border border-mis-border bg-white"><div className="overflow-x-auto" aria-busy={loading}><table className={table}><thead><tr>{['المستند', 'التاريخ', 'البند / البيان', 'المبلغ', 'الحساب', 'الحالة', 'الإجراءات'].map((x, i) => <th className={cell} key={x}>{a.text(x, ['Document', 'Date', 'Category / description', 'Amount', 'Account', 'Status', 'Actions'][i])}</th>)}</tr></thead><tbody>{!loading && data?.items.map(row => {
       const system = row.sourceKey && !row.sourceKey.startsWith('MANUAL:') && !row.sourceKey.startsWith('RECURRING:');
       const actions = !system && ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'].includes(row.status) ? ['record'] : [];
