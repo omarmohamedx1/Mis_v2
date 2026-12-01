@@ -1,4 +1,5 @@
 import { apiClient, downloadApiFile, requestFormData } from '../../../services/apiClient';
+import type { CommissionBankDistribution } from '../types/commissions';
 import type { CommissionAdvance, CommissionAutomatic, CommissionImport, CommissionInput, CommissionLookups, CommissionPage, CommissionPreview, CommissionRecipient, CommissionRule, CommissionView } from '../types/commissions';
 const root = '/accounting/commissions';
 export type CommissionFilter = Record<string, string | number | undefined>;
@@ -9,6 +10,7 @@ export const commissionService = {
   save: (id: string | undefined, input: CommissionInput) => (id ? apiClient.put<CommissionView>(`${root}/${id}`, input) : apiClient.post<CommissionView>(root, input)).then(r => r.data),
   action: (row: CommissionView, operation: string, reason?: string, expenseAccountId?: string) => apiClient.post<CommissionView>(`${root}/${row.id}/action`, { operation, revision: row.revision, confirmed: true, reason, expenseAccountId: expenseAccountId || null }).then(r => r.data),
   rules: () => apiClient.get<CommissionRule[]>(`${root}/rules`).then(r => r.data),
+  bankDistributions: () => apiClient.get<CommissionBankDistribution[]>(`${root}/rules/distributions`).then(r => r.data),
   saveRule: (input: CommissionRule) => apiClient.post<CommissionRule>(`${root}/rules`, input).then(r => r.data),
   deleteRule: (id: string) => apiClient.delete(`${root}/rules/${id}`),
   history: (id: string) => apiClient.get<{ action: string; createdAt: string; beforeJson: string; afterJson: string; actorName: string; reason?: string }[]>(`${root}/history/${id}`).then(r => r.data),

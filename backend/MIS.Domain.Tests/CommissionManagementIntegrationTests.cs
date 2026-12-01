@@ -42,6 +42,12 @@ public sealed class CommissionManagementIntegrationTests
             Assert.Equal(38, rules.Length); Assert.Equal(30, rules.Count(x => x.Kind == "DISTRIBUTION"));
             Assert.Equal(.25m, rules.Single(x => x.Kind == "DISTRIBUTION" && x.Company == 5m).Owner);
             Assert.Equal(.03125m, rules.Single(x => x.Kind == "DISTRIBUTION" && x.Company == 1m).Manager);
+            var displayRates = await service.BankDistributionsAsync(default);
+            var unconfiguredDisplay = displayRates.Single(x => x.BankRuleId == rules.Single(r => r.Kind == "BANK" && r.Company == 40).Id);
+            Assert.Equal("UNCONFIGURED", unconfiguredDisplay.Status); Assert.Null(unconfiguredDisplay.Collector);
+            var defaultDisplay = displayRates.Single(x => x.BankRuleId == rules.Single(r => r.Kind == "BANK" && r.Bucket == "BKT 1").Id);
+            Assert.Equal("INHERITED", defaultDisplay.Status);
+            Assert.Equal(rules.Single(x => x.Kind == "DISTRIBUTION" && x.Company == 12).Collector, defaultDisplay.Collector);
             var originalBank = rules.Single(x => x.Kind == "BANK" && x.Bucket == "BKT 1");
             // Explicit editable test rate, not a production default or an invented workbook rate.
             var distribution = rules.Single(x => x.Kind == "DISTRIBUTION" && x.Company == 12);
@@ -173,6 +179,15 @@ public sealed class CommissionManagementIntegrationTests
             await service.ImportConfirmAsync(new(automatic.Inputs, []), default);
             Assert.Empty((await service.AutomaticAsync(new(today.Year, today.Month, "MANAGER"), default)).Inputs);
             await Assert.ThrowsAsync<HrValidationException>(() => service.PreviewAsync(automatic.Inputs[0] with { Category = "COLLECTOR" }, default));
+            var scopedBank = await service.SaveRuleAsync(new(null, 0, "BANK", bank.Id, "BKT DISPLAY", 12, 0, 0, 0, 0, 10, 0, today, null, true), default);
+            var scopedDistribution = await service.SaveRuleAsync(new(null, 0, "DISTRIBUTION", bank.Id, "", 12, 0, .03125m, .125m, .0625m, null, 0, today, null, true), default);
+            // A future edit must not conceal the currently applicable historical version.
+            await service.SaveRuleAsync(new(scopedDistribution.Id, scopedDistribution.Version, "DISTRIBUTION", bank.Id, "", 12, 9, 8, 7, 6, null, 0, today.AddDays(1), null, true), default);
+            var journalsBeforeDisplay = await db.JournalEntries.CountAsync(); var auditBeforeDisplay = await db.FinancialAuditLogs.CountAsync();
+            var scopedDisplay = (await service.BankDistributionsAsync(default)).Single(x => x.BankRuleId == scopedBank.Id);
+            Assert.Equal("INHERITED", scopedDisplay.Status); Assert.Equal(0m, scopedDisplay.Collector); Assert.Equal(.03125m, scopedDisplay.Supervisor);
+            Assert.Equal(scopedDistribution.Id, scopedDisplay.DistributionRuleId); Assert.Equal(bank.Id, scopedDisplay.DistributionBankId);
+            Assert.Equal(journalsBeforeDisplay, await db.JournalEntries.CountAsync()); Assert.Equal(auditBeforeDisplay, await db.FinancialAuditLogs.CountAsync());
         }
         finally { CultureInfo.CurrentUICulture = culture; await tx.RollbackAsync(); }
     }

@@ -22,6 +22,7 @@ public sealed class CommissionManagementController(ICommissionManagementService 
     [HttpPut("{id:guid}")] public Task<CommissionView> Update(Guid id, CommissionInput input, CancellationToken ct) => service.SaveAsync(id, input, ct);
     [HttpPost("{id:guid}/action")] public Task<CommissionView> Action(Guid id, CommissionAction input, CancellationToken ct) => service.ActionAsync(id, input, ct);
     [HttpGet("rules")] public Task<CommissionRateVersion[]> Rules(CancellationToken ct) => service.RulesAsync(ct);
+    [HttpGet("rules/distributions")] public Task<CommissionBankDistribution[]> BankDistributions(CancellationToken ct) => service.BankDistributionsAsync(ct);
     [HttpPost("rules")] public Task<CommissionRateVersion> SaveRule(CommissionRuleInput input, CancellationToken ct) => service.SaveRuleAsync(input, ct);
     [HttpDelete("rules/{id:guid}")] public async Task<IActionResult> DeleteRule(Guid id, CancellationToken ct) { await service.DeleteRuleAsync(id, ct); return NoContent(); }
     [HttpGet("advances")] public Task<CommissionAdvanceView[]> Advances([FromQuery] Guid? employeeId, CancellationToken ct) => service.AdvancesAsync(employeeId, ct);

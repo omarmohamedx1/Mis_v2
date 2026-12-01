@@ -8,6 +8,22 @@ namespace MIS.Infrastructure.Services;
 
 public sealed partial class CommissionManagementService
 {
+    // Read-only settings projection. BANK role fields are unused placeholders;
+    // financial calculations resolve the separate DISTRIBUTION rule instead.
+    public async Task<CommissionBankDistribution[]> BankDistributionsAsync(CancellationToken ct)
+    {
+        Access(); var asOf = Today(); var effective = await EffectiveRules(asOf, ct);
+        var banks = await db.CommissionRateVersions.AsNoTracking().Where(x => x.Kind == "BANK" && !x.Superseded).ToArrayAsync(ct);
+        return banks.Select(bank =>
+        {
+            var candidates = effective.Where(x => x.Kind == "DISTRIBUTION" && x.Company == bank.Company).ToArray();
+            var specific = candidates.Where(x => bank.BankId.HasValue && x.BankId == bank.BankId).ToArray();
+            var selected = specific.Length > 0 ? specific : candidates.Where(x => x.BankId == null).ToArray();
+            var source = selected.Length == 1 ? selected[0] : null;
+            return new CommissionBankDistribution(bank.Id, asOf, source != null ? "INHERITED" : selected.Length == 0 ? "UNCONFIGURED" : "CONFLICT",
+                source?.Id, source?.BankId, source?.Version, source?.Collector, source?.Supervisor, source?.Owner, source?.Manager);
+        }).ToArray();
+    }
     public async Task<CommissionRateVersion[]> RulesAsync(CancellationToken ct)
     {
         Access(); return await db.CommissionRateVersions.AsNoTracking().Where(x => !x.Superseded).OrderBy(x => x.Kind).ThenBy(x => x.Company).ToArrayAsync(ct);

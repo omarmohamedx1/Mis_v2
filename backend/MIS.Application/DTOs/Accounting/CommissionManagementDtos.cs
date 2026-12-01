@@ -33,3 +33,6 @@ public sealed record CommissionAutomaticPreview(CommissionInput[] Inputs, Commis
 public sealed record CommissionImportRow(int Row, CommissionInput? Input, CommissionPreview? Preview, string[] Errors, bool Duplicate, decimal ImportedAdvanceAmount = 0);
 public sealed record CommissionImportPreview(CommissionImportRow[] Rows, string FileHash);
 public sealed record CommissionImportConfirm(CommissionInput[] Inputs, string[] ImportKeys);
+public sealed record CommissionBankDistribution(Guid BankRuleId, DateOnly AsOf, string Status,
+    Guid? DistributionRuleId, Guid? DistributionBankId, int? Version,
+    decimal? Collector, decimal? Supervisor, decimal? Owner, decimal? Manager);

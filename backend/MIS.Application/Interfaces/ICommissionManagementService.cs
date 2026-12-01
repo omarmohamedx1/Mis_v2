@@ -11,6 +11,7 @@ public interface ICommissionManagementService
     Task<CommissionView> SaveAsync(Guid? id, CommissionInput input, CancellationToken ct);
     Task<CommissionView> ActionAsync(Guid id, CommissionAction input, CancellationToken ct);
     Task<CommissionRateVersion[]> RulesAsync(CancellationToken ct);
+    Task<CommissionBankDistribution[]> BankDistributionsAsync(CancellationToken ct);
     Task<CommissionRateVersion> SaveRuleAsync(CommissionRuleInput input, CancellationToken ct);
     Task DeleteRuleAsync(Guid id, CancellationToken ct);
     Task<object> LookupsAsync(CancellationToken ct);

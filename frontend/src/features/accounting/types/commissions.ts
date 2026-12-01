@@ -13,3 +13,4 @@ export interface CommissionRecipient { id: string; bankId: string; collectorUser
 export interface CommissionImportRow { row: number; input: CommissionInput | null; preview: CommissionPreview | null; errors: string[]; duplicate: boolean; importedAdvanceAmount: number }
 export interface CommissionImport { rows: CommissionImportRow[]; fileHash: string }
 export interface CommissionAutomatic { inputs: CommissionInput[]; previews: CommissionPreview[]; issues: string[] }
+export interface CommissionBankDistribution { bankRuleId: string; asOf: string; status: 'INHERITED' | 'UNCONFIGURED' | 'CONFLICT'; distributionRuleId: string | null; distributionBankId: string | null; version: number | null; collector: number | null; supervisor: number | null; owner: number | null; manager: number | null }

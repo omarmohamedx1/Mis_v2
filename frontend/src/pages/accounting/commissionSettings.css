@@ -1,0 +1,109 @@
+.commission-settings-modal[role="dialog"] {
+  width: 95vw;
+  max-width: none;
+  height: calc(100dvh - 2rem);
+}
+.commission-settings-modal > header { padding: 1rem 1.25rem; }
+.commission-settings-modal .commission-settings-body {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.commission-settings-shell, .commission-settings-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.commission-settings-tabs {
+  display: flex;
+  flex: none;
+  gap: .375rem;
+  overflow-x: auto;
+  padding: .75rem 1.25rem;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+  scrollbar-width: thin;
+}
+.commission-settings-tabs button { flex: none; white-space: nowrap; }
+.commission-settings-panel { gap: .875rem; padding: 1rem 1.25rem; }
+.commission-settings-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.commission-settings-table-scroll {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: .75rem;
+  overscroll-behavior: contain;
+}
+.commission-settings-table { width: 100%; table-layout: auto; font-size: .8125rem; }
+.commission-settings-table :is(th, td) {
+  padding: .8rem 1rem;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  vertical-align: middle;
+  border-bottom: 1px solid #edf1f5;
+}
+.commission-settings-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #edf3f9;
+  color: #102d4f;
+  font-weight: 700;
+  box-shadow: 0 1px 0 #dbe4ef;
+}
+.commission-settings-table tbody tr:nth-child(even) { background: #f8fafc; }
+.commission-settings-table tbody tr:hover { background: #eff6ff; }
+.commission-settings-table tbody tr:last-child td { border-bottom: 0; }
+.commission-settings-actions { display: flex; flex-wrap: nowrap; gap: .5rem; align-items: center; }
+.commission-settings-actions button { flex: none; white-space: nowrap; }
+.commission-settings-number { display: inline-block; direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; }
+.commission-settings-note { color: #64748b; font-size: .75rem; line-height: 1.65; overflow-wrap: normal; word-break: normal; }
+.commission-settings-note-column { white-space: normal; min-width: 15rem; max-width: 22rem; }
+.commission-settings-status { display: inline-flex; align-items: center; gap: .375rem; padding: .25rem .65rem; border-radius: 999px; font-size: .75rem; font-weight: 600; }
+.commission-settings-status[data-active=true] { background: #ecfdf5; color: #047857; }
+.commission-settings-status[data-active=false] { background: #f1f5f9; color: #64748b; }
+.commission-settings-dialog[role="dialog"] { width: min(56rem, 95vw); max-width: none; }
+.commission-settings-dialog .commission-settings-dialog-body { padding: 1.25rem; overflow-wrap: normal; word-break: normal; }
+.commission-settings-dialog label { overflow-wrap: normal; word-break: normal; line-height: 1.6; }
+.commission-settings-dialog footer button { white-space: nowrap; }
+.commission-settings-history-table { min-width: 38rem; }
+/* Keep row actions reachable while wide desktop tables scroll underneath. */
+@media (min-width: 1024px) {
+  .commission-settings-table:not(.commission-settings-history-table) :is(th, td):last-child {
+    position: sticky;
+    inset-inline-end: 0;
+    background: white;
+    box-shadow: -2px 0 5px #102d4f0a;
+    z-index: 1;
+  }
+  .commission-settings-table:not(.commission-settings-history-table):dir(rtl) :is(th, td):last-child { box-shadow: 2px 0 5px #102d4f0a; }
+  .commission-settings-table:not(.commission-settings-history-table) th:last-child { top: 0; z-index: 3; background: #edf3f9; }
+  .commission-settings-table:not(.commission-settings-history-table) tr:nth-child(even) td:last-child { background: #f8fafc; }
+  .commission-settings-table:not(.commission-settings-history-table) tr:hover td:last-child { background: #eff6ff; }
+}
+.commission-tax-list { flex: 1; min-height: 0; overflow: auto; }
+.commission-tax-card { border: 1px solid #dbe4ef; border-radius: 1rem; background: white; padding: 1.25rem; }
+.commission-tax-card dt { color: #64748b; font-size: .75rem; margin-bottom: .5rem; }
+.commission-tax-card dd { color: #102d4f; font-weight: 600; white-space: nowrap; }
+@media (max-width: 1023px) {
+  .commission-settings-tabs { flex-wrap: wrap; }
+  .commission-settings-tabs button { padding: .45rem .65rem; font-size: .75rem; min-height: 38px; }
+}
+@media (max-width: 640px) {
+  .commission-settings-modal[role="dialog"] { height: calc(100dvh - 1rem); }
+  .commission-settings-modal > header { padding: .75rem; }
+  .commission-settings-modal > header h2 { font-size: 1rem; }
+  .commission-settings-tabs { padding: .65rem .75rem; }
+  .commission-settings-panel { padding: .75rem; gap: .65rem; }
+  .commission-settings-toolbar { flex-direction: column; align-items: stretch; }
+  .commission-settings-toolbar > * { width: 100%; }
+  .commission-tax-card { padding: 1rem; }
+  .commission-settings-dialog .commission-settings-dialog-body { padding: 1rem; }
+}
