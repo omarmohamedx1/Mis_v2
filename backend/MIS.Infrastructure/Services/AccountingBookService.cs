@@ -179,6 +179,7 @@ public sealed partial class AccountingBookService : IAccountingBookService
         if (advance is null || !AccountingBookValues.IsAdvance(advance.Category) || advance.JournalEntry.Status != "POSTED") throw new HrValidationException("Choose a posted employee advance to settle.");
         if (advance.EmployeeId != employeeId || advance.AccountId != accountId || date < advance.TransactionDate) throw new HrValidationException("Repayment must use the same employee and advance account, on or after the advance date.");
         var paid = await db.AccountingBookEntries.Where(x => x.Category == "ADVANCE_REPAYMENT" && x.RelatedAdvanceId == advanceId && x.Id != excludeId && x.JournalEntry.Status == "POSTED").SumAsync(x => (decimal?)x.Amount, token) ?? 0;
+        paid += await db.CommissionAdvanceUses.Where(x => x.AdvanceId == advanceId && (x.Record.Status == "APPROVED" || x.Record.Status == "PAID")).SumAsync(x => (decimal?)x.Amount, token) ?? 0;
         if (amount > advance.Amount - paid) throw new HrConflictException("Repayment exceeds the outstanding advance balance.");
     }
     public async Task<AccountingBookEntryDto> TransitionAsync(Guid id, string action, string? reason, CancellationToken token)
@@ -237,8 +238,15 @@ public sealed partial class AccountingBookService : IAccountingBookService
     private async Task<Dictionary<Guid, decimal>> AdvanceRepayments(Guid[] ids, CancellationToken token)
     {
         if (ids.Length == 0) return [];
-        return await db.AccountingBookEntries.Where(x => x.RelatedAdvanceId != null && ids.Contains(x.RelatedAdvanceId.Value) && x.Category == "ADVANCE_REPAYMENT" && x.JournalEntry.Status == "POSTED")
+        var result = await db.AccountingBookEntries.Where(x => x.RelatedAdvanceId != null && ids.Contains(x.RelatedAdvanceId.Value) && x.Category == "ADVANCE_REPAYMENT" && x.JournalEntry.Status == "POSTED")
             .GroupBy(x => x.RelatedAdvanceId!.Value).Select(g => new { Id = g.Key, Amount = g.Sum(x => x.Amount) }).ToDictionaryAsync(x => x.Id, x => x.Amount, token);
+        await AddCommissionSettlements(result, ids, null, token);
+        return result;
+    }
+    private async Task AddCommissionSettlements(Dictionary<Guid, decimal> totals, Guid[] ids, DateOnly? asOf, CancellationToken token)
+    {
+        var settlements = await CommissionAdvanceBalances.Settled(db, asOf).Where(x => ids.Contains(x.AdvanceId)).GroupBy(x => x.AdvanceId).Select(g => new { Id = g.Key, Amount = g.Sum(x => x.Amount) }).ToArrayAsync(token);
+        foreach (var item in settlements) totals[item.Id] = totals.GetValueOrDefault(item.Id) + item.Amount;
     }
     public async Task<AccountingAdvancesResultDto> AdvancesAsync(AccountingAdvancesFilter filter, CancellationToken token)
     {
@@ -310,6 +318,7 @@ public sealed partial class AccountingBookService : IAccountingBookService
             repayments = await AdvanceRepayments(ids, token);
         }
 
+        if (asOf.HasValue) await AddCommissionSettlements(repayments, ids, asOf, token);
         var monthStart = asOf.HasValue ? new DateOnly(asOf.Value.Year, asOf.Value.Month, 1) : default;
         var advances = rows.Select(x =>
         {
@@ -340,6 +349,7 @@ public sealed partial class AccountingBookService : IAccountingBookService
                     !db.JournalEntries.Any(r => r.ReversalOfJournalId == x.JournalEntryId && r.PostingDate <= asOf && (r.Status == "POSTED" || r.Status == "REVERSED")))
                 .GroupBy(x => x.RelatedAdvanceId!.Value).Select(g => new { Id = g.Key, Amount = g.Sum(x => x.Amount) })
                 .ToDictionaryAsync(x => x.Id, x => x.Amount, token);
+        await AddCommissionSettlements(repayments, ids, asOf, token);
         var monthStart = new DateOnly(asOf.Year, asOf.Month, 1);
         return rows.Select(x => MapAdvance(x, repayments.GetValueOrDefault(x.Id)) with
         {
@@ -367,6 +377,15 @@ public sealed partial class AccountingBookService : IAccountingBookService
                 payment.PaymentMethod ?? (ApiTextLocalizer.IsArabic ? payment.CounterAccount.NameArabic : payment.CounterAccount.NameEnglish),
                 payment.Reference, payment.Notes, payment.CreatedBy.FullName, payment.CreatedAt, advance.Amount - cumulative));
         }
+        var commissionSettlements = await (from use in CommissionAdvanceBalances.Settled(db)
+            where use.AdvanceId == id
+            join journal in db.JournalEntries on use.Record.JournalId equals (Guid?)journal.Id
+            join actor in db.Users on journal.PostedById equals (Guid?)actor.Id into actors
+            from actor in actors.DefaultIfEmpty()
+            select new { use.Id, use.Amount, use.Record.PaidOn, CreatedAt = journal.PostedAt ?? use.Record.CreatedAt, ActorName = actor != null ? actor.FullName : "" }).ToArrayAsync(token);
+        foreach (var item in commissionSettlements) paymentRows.Add(new(item.Id, item.PaidOn!.Value, item.Amount, "POSTED", ApiTextLocalizer.IsArabic ? "تسوية سلفة من عمولة" : "Commission advance settlement", null, null, item.ActorName, item.CreatedAt, 0));
+        cumulative = 0;
+        paymentRows = paymentRows.OrderBy(x => x.Date).ThenBy(x => x.CreatedAt).Select(x => { if (x.Status is "POSTED" or "REVERSED") cumulative += x.Amount; return x with { RemainingAfter = advance.Amount - cumulative }; }).ToList();
         return new(MapAdvance(advance, paid), totalOutstanding, paymentRows);
     }
     public async Task<IReadOnlyList<AccountingRecurringExpenseDto>> RecurringAsync(CancellationToken token)

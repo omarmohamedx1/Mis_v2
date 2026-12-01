@@ -10,6 +10,12 @@ public sealed class ApplicationDbContext : DbContext
     {
     }
 
+    public DbSet<CommissionRateVersion> CommissionRateVersions => Set<CommissionRateVersion>();
+    public DbSet<CommissionRecord> CommissionRecords => Set<CommissionRecord>();
+    public DbSet<CommissionSourceUse> CommissionSourceUses => Set<CommissionSourceUse>();
+    public DbSet<CommissionAdvanceUse> CommissionAdvanceUses => Set<CommissionAdvanceUse>();
+    public DbSet<CommissionRecipient> CommissionRecipients => Set<CommissionRecipient>();
+
     public DbSet<User> Users => Set<User>();
     public DbSet<HrExcuseMission> HrExcuseMissions => Set<HrExcuseMission>();
     public DbSet<HrExcuseAttachment> HrExcuseAttachments => Set<HrExcuseAttachment>();

@@ -151,6 +151,8 @@ public sealed class FinanceService : IFinanceService, IFinancePostingService
     private async Task<JournalDto> ReverseJournalCoreAsync(Guid id, PeriodActionRequest request, bool claimReceipt, CancellationToken token)
     {
         await using var tx = _db.Database.CurrentTransaction is null ? await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, token) : null;
+        if (await _db.AccountingBookEntries.AnyAsync(a => a.JournalEntryId == id && _db.CommissionAdvanceUses.Any(c => c.AdvanceId == a.Id && (c.Record.Status == "APPROVED" || c.Record.Status == "PAID")), token))
+            throw new HrConflictException("Reverse or release commission advance settlements before reversing this advance.");
         if (await _db.AccountingBookEntries.AnyAsync(a => a.JournalEntryId == id && (a.Category == "ADVANCE" || a.Category == "CARRIED_ADVANCE") && _db.AccountingBookEntries.Any(r => r.Category == "ADVANCE_REPAYMENT" && r.RelatedAdvanceId == a.Id && r.JournalEntry.Status == "POSTED"), token))
             throw new HrConflictException("Reverse the advance repayments before reversing the original advance.");
         if (await _db.AccountingBookEntries.AnyAsync(a => a.JournalEntryId == id && a.SourceKey != null &&
@@ -164,6 +166,9 @@ public sealed class FinanceService : IFinanceService, IFinancePostingService
         if (original.Status != FinanceValues.JournalStatuses.Posted)
             throw new HrConflictException("Only a posted journal can be reversed.");
         var reversal = await CreateReversalJournalAsync(original, request.Reason.Trim(), CairoToday(), token);
+        var commission = await _db.CommissionRecords.Include(x => x.Sources).SingleOrDefaultAsync(x => x.JournalId == id, token);
+        if (commission != null) { commission.Status = "CANCELLED"; commission.Revision++; _db.CommissionSourceUses.RemoveRange(commission.Sources); AddAudit("CommissionPaymentReversed", "CommissionManagement", commission.Id, new { Status = "PAID" }, new { commission.Status }, request.Reason); }
+
         await _db.SaveChangesAsync(token);
         if (tx is not null) await tx.CommitAsync(token);
         return await GetJournalAsync(reversal.Id, token);

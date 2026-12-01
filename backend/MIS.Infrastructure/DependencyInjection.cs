@@ -54,6 +54,7 @@ public static class DependencyInjection
         services.AddScoped<IHrAttendanceImportService, HrAttendanceImportService>();
         services.AddScoped<FinanceService>();
         services.AddScoped<IFinanceService>(serviceProvider => serviceProvider.GetRequiredService<FinanceService>());
+        services.AddScoped<ICommissionManagementService, CommissionManagementService>();
         services.AddScoped<IAccountingService, AccountingService>();
         services.Configure<ClaimReceiptOptions>(configuration.GetSection("Finance:ClaimReceipts"));
         services.AddScoped<IAccountingBookService, AccountingBookService>();

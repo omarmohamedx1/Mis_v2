@@ -38,6 +38,8 @@ public sealed partial class AccountingBookService
     {
         if (entry.SourceKey?.StartsWith("CLAIM:", StringComparison.Ordinal) == true)
             throw new HrConflictException("Claim receipt entries must be reversed from the Claims workflow.");
+        if (AccountingBookValues.IsAdvance(entry.Category) && await db.CommissionAdvanceUses.AnyAsync(x => x.AdvanceId == entry.Id && (x.Record.Status == "APPROVED" || x.Record.Status == "PAID"), token))
+            throw new HrConflictException("Reverse or release commission advance settlements before deleting this advance.");
         if (AccountingBookValues.IsAdvance(entry.Category) && await db.AccountingBookEntries.AnyAsync(x => x.Category == "ADVANCE_REPAYMENT" && x.RelatedAdvanceId == entry.Id && x.DeletedAt == null && x.JournalEntry.Status != "CANCELLED" && x.JournalEntry.Status != "REVERSED", token))
             throw new HrConflictException("Delete the advance repayments before deleting the original advance.");
         var original = entry.JournalEntry; Guid? reversalId = null;

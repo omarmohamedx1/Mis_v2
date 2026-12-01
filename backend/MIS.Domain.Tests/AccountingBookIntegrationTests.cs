@@ -87,7 +87,10 @@ public sealed class AccountingBookIntegrationTests
             Check(balances.Sum(x => x.Remaining) == 500, "advance remaining balances");
             Check(balances.Single(x => x.Id == opening.Id).Carried, "opening advance marked carried");
             var summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.CompanyIncome == 599.75m && summary.TotalCompanyIncome == 1000m && summary.Revenue == 0 && summary.Expenses == 400.25m && summary.CashIn == 1100 && summary.CashOut == 800.25m, "period company income excludes prior-period records and nets shared expenses");
+            // On the first two days of a month, the advance belongs to the previous
+            // cash-flow period. Its outstanding balance still carries forward.
+            var expectedCashOut = 400.25m + (today.AddDays(-2) >= new DateOnly(today.Year, today.Month, 1) ? 400m : 0m);
+            Check(summary.CompanyIncome == 599.75m && summary.TotalCompanyIncome == 1000m && summary.Revenue == 0 && summary.Expenses == 400.25m && summary.CashIn == 1100 && summary.CashOut == expectedCashOut, "period company income excludes prior-period records and nets shared expenses");
             await bm.SaveRecurringAsync(null, new("Monthly test", 50, 1, Account("610120"), Account("110300"), new(today.Year, today.Month, 1), null, new string('n', 500)), default);
             var first = await bm.GenerateRecurringAsync(new(today.Year, today.Month), default); var second = await bm.GenerateRecurringAsync(new(today.Year, today.Month), default);
             Check(first.Created == 1 && second.Created == 0 && second.AlreadyGenerated == 1, "recurring generation is idempotent");
@@ -98,7 +101,7 @@ public sealed class AccountingBookIntegrationTests
             Check(await db.AccountingBookEntries.CountAsync(x => x.SourceKey == $"PAYROLL:{payroll.Id}") == 1, "paid source posts one journal only");
             await fr.ReverseJournalAsync(petty.JournalEntryId, new("test correction"), default);
             summary = await bm.SummaryAsync(new(today.Year, today.Month, 1), today, default);
-            Check(summary.Expenses == 750 && summary.CashIn == 1500.25m && summary.CashOut == 1550.25m, "reversal corrects expense and cash flow once");
+            Check(summary.Expenses == 750 && summary.CashIn == 1500.25m && summary.CashOut == expectedCashOut + 750m, "reversal corrects expense and cash flow once");
             var companyIncomeBeforeMovements = summary.CompanyIncome;
             var normalRevenue = await Create("REVENUE", 1000); await Post(normalRevenue);
             var fixedExpense = await Create("FIXED", 100); await Post(fixedExpense);

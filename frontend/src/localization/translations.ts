@@ -1,3 +1,4 @@
+import { commissionManagementTranslations } from './commissionManagementTranslations';
 import { companyExpensesTranslations } from './companyExpensesTranslations';
 import { coreHrTranslations } from './coreHrTranslations';
 import { financeAdvancesTranslations } from './financeAdvancesTranslations';
@@ -29,7 +30,7 @@ export const translations = {
     ...coreHrTranslations.en,
     ...financeAdvancesTranslations.en,
     ...datePickerTranslations.en,
-    ...companyExpensesTranslations.en,
+    ...companyExpensesTranslations.en, ...commissionManagementTranslations.en,
   },
   ar: {
     socialInsurance: 'التأمينات الاجتماعية',
@@ -56,7 +57,7 @@ export const translations = {
     ...coreHrTranslations.ar,
     ...financeAdvancesTranslations.ar,
     ...datePickerTranslations.ar,
-    ...companyExpensesTranslations.ar,
+    ...companyExpensesTranslations.ar, ...commissionManagementTranslations.ar,
   }
 } as const;
 

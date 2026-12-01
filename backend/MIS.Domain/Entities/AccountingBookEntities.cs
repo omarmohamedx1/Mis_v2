@@ -25,6 +25,7 @@ public sealed class AccountingBookEntry
         Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
         DocumentNumber = $"ACC-{date:yyyyMM}-{id.ToString("N")[..10].ToUpperInvariant()}";
     }
+    public string? AdvanceClassification { get; set; }
     public Guid Id { get; private set; }
     public string DocumentNumber { get; private set; } = "";
     public string Category { get; private set; } = "";

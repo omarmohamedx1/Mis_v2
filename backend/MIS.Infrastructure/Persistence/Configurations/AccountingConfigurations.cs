@@ -83,7 +83,7 @@ public sealed class AccountingCommissionRuleConfiguration : IEntityTypeConfigura
         b.Property(x => x.NameEnglish).HasMaxLength(200).IsRequired();
         b.Property(x => x.Scope).HasMaxLength(40).IsRequired();
         b.Property(x => x.Basis).HasMaxLength(40).IsRequired();
-        b.Property(x => x.Percentage).HasPrecision(9, 4);
+        b.Property(x => x.Percentage).HasPrecision(10, 5);
         b.Property(x => x.FixedAmount).HasPrecision(18, 2);
         b.HasIndex(x => new { x.Code, x.Version }).IsUnique();
         b.HasIndex(x => new { x.Scope, x.IsActive, x.EffectiveFrom });
@@ -98,7 +98,7 @@ public sealed class AccountingCollectorCommissionConfiguration : IEntityTypeConf
         b.HasKey(x => x.Id);
         b.Property(x => x.CollectedAmount).HasPrecision(18, 2);
         b.Property(x => x.EligibleAmount).HasPrecision(18, 2);
-        b.Property(x => x.RateApplied).HasPrecision(9, 4);
+        b.Property(x => x.RateApplied).HasPrecision(10, 5);
         b.Property(x => x.CommissionAmount).HasPrecision(18, 2);
         b.Property(x => x.Adjustments).HasPrecision(18, 2);
         b.Property(x => x.FinalCommission).HasPrecision(18, 2);
@@ -123,7 +123,7 @@ public sealed class AccountingSupervisorCommissionConfiguration : IEntityTypeCon
         b.Property(x => x.TeamSummary).HasMaxLength(1000);
         b.Property(x => x.TeamCollectedAmount).HasPrecision(18, 2);
         b.Property(x => x.EligibleAmount).HasPrecision(18, 2);
-        b.Property(x => x.RateApplied).HasPrecision(9, 4);
+        b.Property(x => x.RateApplied).HasPrecision(10, 5);
         b.Property(x => x.CommissionAmount).HasPrecision(18, 2);
         b.Property(x => x.Adjustments).HasPrecision(18, 2);
         b.Property(x => x.FinalCommission).HasPrecision(18, 2);

@@ -81,6 +81,7 @@ const AccountingOverviewPage = lazy(() => import('../pages/accounting/Accounting
 const AccountingBookPage = lazy(() => import('../pages/accounting/AccountingBookPage').then(m => ({ default: m.AccountingBookPage })));
 const AccountingAdvancesPage = lazy(() => import('../pages/accounting/AccountingAdvancesPage').then(m => ({ default: m.AccountingAdvancesPage })));
 const AccountingRecurringPage = lazy(() => import('../pages/accounting/AccountingRecurringPage').then(m => ({ default: m.AccountingRecurringPage })));
+const CommissionWorkspacePage = lazy(() => import('../pages/accounting/CommissionWorkspacePage').then(m => ({ default: m.CommissionWorkspacePage })));
 const AccountingCommissionCalculationPage = lazy(() => import('../pages/accounting/AccountingCommissionCalculationPage').then(m => ({ default: m.AccountingCommissionCalculationPage })));
 const AccountingExportsPage = lazy(() => import('../pages/accounting/AccountingExportsPage').then(m => ({ default: m.AccountingExportsPage })));
 const FinanceDashboardPage = lazy(() => import('../pages/finance/FinanceDashboardPage').then((module) => ({ default: module.FinanceDashboardPage })));
@@ -205,6 +206,7 @@ export function AppRoutes() {
           <Route path="claims" element={<FinanceClaimsPage />} />
           <Route path="advances" element={<AccountingAdvancesPage />} />
           <Route path="carried-advances" element={<AccountingAdvancesPage />} />
+          <Route path="commissions" element={<CommissionWorkspacePage />} />
           <Route path="commission-calculation" element={<AccountingCommissionCalculationPage />} />
           <Route path="exports" element={<AccountingExportsPage />} />
 

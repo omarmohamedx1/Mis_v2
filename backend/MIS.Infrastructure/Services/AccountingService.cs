@@ -297,6 +297,7 @@ public sealed partial class AccountingService(
                     : row.Employee.TerminationDate.HasValue && row.Employee.TerminationDate.Value < new DateOnly(period.Year, period.Month, 1)
                         ? "Salary payment is blocked because the employee's termination date is before the selected payroll period."
                         : "Salary payment is not payable for this employee in the selected payroll period.");
+            if (row.Commissions > 0 && await db.CommissionRecords.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.Year == period.Year && x.Month == period.Month && x.Status == "PAID", token)) throw new HrConflictException("Commissions were paid through Commission Management; remove the duplicate payroll component.");
             if (row.Commissions > 0 && (await db.AccountingCollectorCommissions.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.PeriodYear == period.Year && x.PeriodMonth == period.Month && x.Status == "PAID", token) || await db.AccountingSupervisorCommissions.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.PeriodYear == period.Year && x.PeriodMonth == period.Month && x.Status == "PAID", token))) throw new HrConflictException("Commissions for this employee and month were paid separately. Remove the payroll commission component before payment.");
             if (row.Transportation > 0 && await db.AccountingTransportationClaims.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.ClaimDate.Year == period.Year && x.ClaimDate.Month == period.Month && x.Status == "PAID", token)) throw new HrConflictException("Transportation for this employee and month was paid separately. Remove the payroll transportation component before payment.");
         }
@@ -584,6 +585,7 @@ public sealed partial class AccountingService(
         await using var paymentTx = action == "pay" && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token) : null;
         var row = await db.AccountingCollectorCommissions.Include(x => x.CollectorUser).ThenInclude(u => u.Employee).Include(x => x.CommissionRule)
             .SingleOrDefaultAsync(x => x.Id == id, token) ?? throw new HrNotFoundException("Collector commission was not found.");
+        if (action == "pay" && row.EmployeeId != null && await db.CommissionRecords.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.Year == row.PeriodYear && x.Month == row.PeriodMonth && x.Category == "COLLECTOR" && x.Status == "PAID", token)) throw new HrConflictException("This commission was already paid through Commission Management.");
         if (action == "pay" && row.EmployeeId != null && await db.AccountingEmployeePayrolls.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.Period.Year == row.PeriodYear && x.Period.Month == row.PeriodMonth && x.Status == "PAID" && x.Commissions > 0, token)) throw new HrConflictException("This expense component was already paid in the employee payroll for this month.");
         var now = DateTimeOffset.UtcNow;
         try
@@ -695,6 +697,7 @@ public sealed partial class AccountingService(
         await using var paymentTx = action == "pay" && db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token) : null;
         var row = await db.AccountingSupervisorCommissions.Include(x => x.SupervisorUser).ThenInclude(u => u.Employee).Include(x => x.CommissionRule)
             .SingleOrDefaultAsync(x => x.Id == id, token) ?? throw new HrNotFoundException("Supervisor commission was not found.");
+        if (action == "pay" && row.EmployeeId != null && await db.CommissionRecords.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.Year == row.PeriodYear && x.Month == row.PeriodMonth && x.Category == "SUPERVISOR" && x.Status == "PAID", token)) throw new HrConflictException("This commission was already paid through Commission Management.");
         if (action == "pay" && row.EmployeeId != null && await db.AccountingEmployeePayrolls.AnyAsync(x => x.EmployeeId == row.EmployeeId && x.Period.Year == row.PeriodYear && x.Period.Month == row.PeriodMonth && x.Status == "PAID" && x.Commissions > 0, token)) throw new HrConflictException("This expense component was already paid in the employee payroll for this month.");
         var now = DateTimeOffset.UtcNow;
         try
