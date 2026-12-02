@@ -13,18 +13,38 @@ import { commissionCategories, type CommissionBankDistribution, type CommissionA
 import { cairoDate } from '../../features/accounting/workspaceDates';
 export function CommissionSettings({ lookups, onClose }: { lookups: CommissionLookups; onClose: () => void }) {
  const { t, language } = useLocalization(); const [tab, setTab] = useState('DISTRIBUTION'); const [rules, setRules] = useState<CommissionRule[]>([]); const [distributions, setDistributions] = useState<CommissionBankDistribution[]>([]); const [loading, setLoading] = useState(true); const [advances, setAdvances] = useState<CommissionAdvance[]>([]); const [recipients, setRecipients] = useState<CommissionRecipient[]>([]); const [rule, setRule] = useState<CommissionRule>(); const [recipient, setRecipient] = useState<CommissionRecipient>(); const [classification, setClassification] = useState<{ id: string; value: string }>(); const [history, setHistory] = useState<Awaited<ReturnType<typeof api.history>>>(); const [error, setError] = useState(''); const [deleting, setDeleting] = useState(false); const [busy, setBusy] = useState(false);
- const refresh = async () => { const [r, a, p, d] = await Promise.all([api.rules(), api.advances(), api.recipients(), api.bankDistributions()]); setRules(r); setAdvances(a); setRecipients(p); setDistributions(d); };
+ const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
+ const refresh = async () => {
+   // Global settings are independent resources, never filtered by the report category.
+   // A missing projection endpoint (older API) or an advance failure must not hide rules.
+   const errors: Record<string, string> = {};
+   const load = async <T,>(key: string, request: () => Promise<T[]>, assign: (rows: T[]) => void) => {
+     try {
+       const rows = await request();
+       if (!Array.isArray(rows)) throw new Error(language === 'ar' ? 'استجابة الإعدادات غير صالحة' : 'Invalid settings response');
+       assign(rows);
+     } catch (e) { errors[key] = getApiErrorMessage(e, t('commissionError')); }
+   };
+   await Promise.all([
+     load('rules', api.rules, setRules), load('ADVANCES', api.advances, setAdvances),
+     load('RECIPIENTS', api.recipients, setRecipients), load('distributions', api.bankDistributions, setDistributions),
+   ]);
+   setLoadErrors(errors);
+ };
  useEffect(() => { setLoading(true); refresh().catch(e => setError(getApiErrorMessage(e, t('commissionError')))).finally(() => setLoading(false)); }, [t]);
  const run = async (action: () => Promise<unknown>) => { setBusy(true); setError(''); try { await action(); await refresh(); } catch (e) { setError(getApiErrorMessage(e, t('commissionError'))); } finally { setBusy(false); } };
  const bankName = (id: string | null) => { const bank = lookups.banks.find(x => x.id === id); return bank ? language === 'ar' ? bank.nameArabic : bank.name : t(id ? 'commissionUnknown' : 'commissionDefault'); };
  const bankSelect = (value: string | null, change: (id: string) => void, optional = true) => <ProfessionalSelect className={control} value={value ?? ''} onChange={e => change(e.target.value)}><option value="">{t(optional ? 'commissionDefault' : 'commissionSelect')}</option>{lookups.banks.map(x => <option key={x.id} value={x.id}>{bankName(x.id)}</option>)}</ProfessionalSelect>;
  const tabs = [['DISTRIBUTION', 'commissionDistribution'], ['BANK', 'commissionBankRules'], ['TAX', 'commissionTaxRules'], ['RECIPIENTS', 'commissionRecipients'], ['ADVANCES', 'commissionAdvanceSettings']] as const;
+ const resourceError = loadErrors[tab === 'ADVANCES' || tab === 'RECIPIENTS' ? tab : 'rules'];
+ const inheritanceError = tab === 'BANK' ? loadErrors.distributions : undefined;
  return <Modal open size="full" className="commission-settings-modal" bodyClassName="commission-settings-body" title={t('commissionSettings')} onClose={onClose}>
  <div className="commission-settings-shell">
    <nav className="commission-settings-tabs" aria-label={t('commissionSettings')}>{tabs.map(([value, key]) => <button key={value} type="button" aria-pressed={tab === value} className={`${button} ${tab === value ? 'border-blue-200 bg-white text-blue-800 shadow-sm ring-1 ring-blue-200' : 'border-transparent bg-transparent text-slate-500'}`} onClick={() => { setTab(value); setError(''); }}>{t(key)}</button>)}</nav>
    {error && <p role="alert" className="mx-4 mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-   {loading ? <p role="status" className="p-6 text-sm text-slate-500">{t('commissionLoading')}</p> : <CommissionSettingsContent
-     tab={tab} lookups={lookups} rules={rules} distributions={distributions} advances={advances} recipients={recipients} busy={busy} bankName={bankName}
+   {(resourceError || inheritanceError) && <div role="alert" className="mx-4 mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-700"><p>{language === 'ar' ? 'تعذّر تحميل الإعدادات. ده مش معناه إن البيانات غير موجودة.' : 'Settings could not be loaded. This does not mean no records exist.'}</p><p>{resourceError || inheritanceError}</p>{inheritanceError && <p>{language === 'ar' ? 'تعذّر التحقق من النسب الموروثة. تأكد من توافق إصدار واجهة API.' : 'Inherited rates could not be verified. Check API version compatibility.'}</p>}<button type="button" className={button} disabled={loading || busy} onClick={() => { setLoading(true); void refresh().finally(() => setLoading(false)); }}>{language === 'ar' ? 'إعادة المحاولة' : 'Retry'}</button></div>}
+   {loading ? <p role="status" className="p-6 text-sm text-slate-500">{t('commissionLoading')}</p> : resourceError ? null : <CommissionSettingsContent
+     tab={tab} lookups={lookups} rules={rules} distributions={inheritanceError ? [] : distributions} advances={advances} recipients={recipients} busy={busy} bankName={bankName}
      editRule={value => { setError(''); setRule(value); }}
      addRule={() => { setError(''); setRule({ version: 0, kind: tab as CommissionRule['kind'], bankId: null, bucket: '', company: 0, collector: 0, supervisor: 0, owner: 0, manager: 0, flatTarget: null, tax: 0, from: cairoDate(), to: null, active: true }); }}
      exportRules={() => void run(() => api.export(tab === 'BANK' ? 'banks' : 'rules', { from: '2000-01-01', to: '2100-12-31' }))}
