@@ -29,13 +29,17 @@ public sealed class EmployeeMobilePersistenceTests
             db.AddRange(department, employee); await db.SaveChangesAsync(); db.ChangeTracker.Clear();
             var repository = new HrEmployeeRepository(db);
             Assert.Equal("01012345678", (await repository.GetDetailsByIdAsync(employee.Id, default))!.MobileNumber);
-            foreach (var search in new[] { "01012345678", "M-001", "Mobile Test Employee", "12345678901234" })
-                Assert.Equal(1, (await repository.GetPagedAsync(1, 20, search, null, null, default)).TotalCount);
+            // The directory now uses explicit search fields. Its default identity
+            // search deliberately covers employee code/name, not phone/national ID.
+            Task<MIS.Application.DTOs.Hr.PagedEmployeesDto> Search(string value, string field) =>
+                repository.GetPagedByStatusAsync(1, 20, value, field, null, null, null, null, null, null, null, default);
+            foreach (var (value, field) in new[] { ("01012345678", "mobile"), ("M-001", "identity"), ("Mobile Test Employee", "name"), ("12345678901234", "nationalId") })
+                Assert.Equal(employee.Id, Assert.Single((await Search(value, field)).Items).Id);
             var tracked = (await repository.GetTrackedByIdAsync(employee.Id, default))!;
             tracked.UpdateContactInformation("+201012345678", tracked.AlternativeMobileNumber, tracked.Email, tracked.Address, tracked.City, DateTimeOffset.UtcNow);
             await repository.SaveChangesAsync(default); db.ChangeTracker.Clear();
             Assert.Equal("+201012345678", (await repository.GetDetailsByIdAsync(employee.Id, default))!.MobileNumber);
-            Assert.Equal(1, (await repository.GetPagedAsync(1, 20, "+201012345678", null, null, default)).TotalCount);
+            Assert.Equal(employee.Id, Assert.Single((await Search("+201012345678", "mobile")).Items).Id);
             Assert.Equal("test@example.com", (await repository.GetTrackedByIdAsync(employee.Id, default))!.Email);
         }
         finally

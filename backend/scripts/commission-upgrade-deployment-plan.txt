@@ -1,0 +1,129 @@
+UNIFIED COMMISSION DATABASE UPGRADE — REVIEW ONLY
+Prepared 2026-12-05. No production deployment or original MIS upgrade is authorized.
+
+1. Verified local rehearsal and artifacts
+Source: MIS, Windows PostgreSQL 18, loopback ::1:5432,
+        C:/Program Files/PostgreSQL/18/data. Source sessions were read-only.
+Reference copy: 127.0.0.1:55439 / mis_upgrade_20261205.
+Workflow copy: 127.0.0.1:55439 / mis_upgrade_workflow_20261205.
+Artifacts (ignored by Git): .runtime/commission-upgrade-20261205-verified/
+  MIS.backup: complete pg_dump custom archive, schema, data, sequences, ownership,
+              ACL and large objects; consistent exported snapshot.
+  SHA256: 3aae8a71bc22baa5e4cea07192da5dab9a8a142391d360b072b8dce2552726ba
+  before.json: canonical per-table data hashes/counts for 93 tables / 8,053 rows.
+  metadata.json: source identity, applied migration IDs, backup checksum.
+  upgrade.sql: EF-generated idempotent forward migration, baseline through target.
+  SQL SHA256: 1aafa13a8bcf432454804066b82c382d9955b049f2755ab142ae30efc67e5f84
+  apply.log / reapply.log: first upgrade and duplicate-safe repeated execution.
+  verify-source.json / verify-copy.json / verify-workflow.json: preservation results.
+  api-verification.json / browser.log / workflow-verification.json / tests/: results.
+The restore rehearsal preserved every original record. Copy ownership/ACL was
+mapped to the isolated role only; the original archive retains ownership/ACL.
+Keep backups and test copies access restricted; they contain actual local records.
+Verification: 673 distinct backend tests passed after correcting a stale HR test
+to use the existing explicit mobile/national-ID search fields; no HR application
+logic changed. The targeted rerun passed all 4 tests (HR, commissions and both
+profit/loss PostgreSQL tests), including the formerly timed-out test. No tests
+remained skipped. Frontend/backend builds and frontend UI guard passed. Actual
+Chrome verified five tabs, four categories, both languages and refresh against
+the restored/upgraded database. Payment/versioning/import/export HTTP checks ran
+only on the second workflow copy; original rows in that copy remained identical.
+
+2. Exact migration chain reviewed
+Baseline: 20261110090000_SoftDeleteFinanceClaims.
+Apply in EF history order; do not mark migrations applied without running them:
+  a) 20261115202522_AddActScorePeriods
+     Adds ActScorePeriods and indexes/FKs to existing organizations, portfolios, users.
+  b) 20261115204454_AddBankTargets
+     Adds BankTargetConfigurations and BankTargetAudits with existing bank/user FKs.
+  c) 20261120130000_AllowPartialClaimReceipts
+     Replaces the unique active-receipt ClaimId index with a nonunique index.
+     Changes permitted cardinality, not amounts or existing receipt rows.
+  d) 20261130133429_UnifiedCommissionManagement
+     Adds CommissionRateVersions, CommissionRecipients, CommissionRecords,
+     CommissionAdvanceUses and CommissionSourceUses with relationships/indexes.
+     Widens three legacy percentage columns numeric(9,4) -> numeric(10,5),
+     preserving all five integer digits and adding fractional precision.
+     Adds nullable AdvanceClassification to AccountingBookEntries; no backfill.
+     Inserts 38 deterministic initial versions into the newly created table:
+     30 distributions, 7 bank rules, one tax rule at 2%.
+     Does not update/delete/reclassify existing financial records or legacy rules.
+Generated SQL has per-migration transactions. Failure can leave earlier migrations
+committed; inspect __EFMigrationsHistory before resuming. Stop on the first error.
+
+3. Configuration preservation and decisions
+The local source has two legacy rules (5% and 100%), both preserved with identical
+values, metadata and relationships (decimal scale is normalized for comparison).
+They have no equivalent bank/company-band
+mapping in the unified model. Do not automatically reinterpret them as Excel bands.
+Accountant approval is required if either must become a unified bank-specific rule.
+The historical advance remains NULL/unclassified; no automated classification.
+W.Off 40% has no approved distribution: retain UNCONFIGURED and block calculation.
+Preserve bank overrides and custom versions if the deployment database already has
+unified data. If tables exist without matching migration history, STOP and reconcile
+schema/history/configuration; never reseed, drop tables or use ON CONFLICT to hide it.
+
+4. Production preflight — requires separate explicit approval
+Obtain approval for the exact environment, migration script checksum, maintenance
+window and deployment package. This document is NOT authorization to execute.
+Confirm host/port/database/server identity against the operations inventory; do not
+infer production identity from ASPNETCORE_ENVIRONMENT or reuse local credentials.
+Inventory all applied/pending migrations and compare with the above baseline.
+If a different baseline, extra migrations or custom changes exist, regenerate and
+review a script for that environment and rehearse on a fresh restricted copy.
+Review legacy custom rules with the authorized accountant; record any approved
+mapping explicitly. Never invent mappings/rates or modify historical snapshots.
+Review data volume, lock time, free space, backup retention and restore duration.
+Review existing dependency vulnerability warnings (System.Security.Cryptography.Pkcs
+8.0.1) separately; dependency upgrades were not made by this database rehearsal.
+
+5. Backup and rollout — NOT EXECUTED
+Take the application and background workers out of write service. Include import
+jobs, approval/payment workers and external writers in the maintenance window.
+Create a fresh complete database backup with pg_dump custom format, retain roles,
+ownership and ACL requirements separately under operational secrets policy; retain
+required PostgreSQL globals and physical/PITR backup/WAL where applicable.
+Back up attachment/file storage and deployment configuration as well; a database
+archive alone does not contain external uploaded files.
+Hash the archive, restore it to a separate database and verify table counts/hashes,
+constraints, sequences and login/application access before applying any migration.
+Record the previous application build, connection configuration, key/certificate
+requirements, backup time and recovery point. Do not log secrets.
+Apply only the reviewed script using a controlled migration identity with explicit
+target and ON_ERROR_STOP; set lock/statement timeouts based on the rehearsed volume.
+Do not let normal startup perform migrations/seeding. The application supports
+MIS:SkipStartupDatabaseChanges=true, which requires the existing JWT runtime key.
+Deploy the matching backend and frontend together, including rules/distributions.
+Do not redirect production to either local test database or copy synthetic data.
+Validate API status, 30/7/2% defaults plus authorized custom rules, all five tabs,
+four categories, historical snapshots, export totals, permissions and audit.
+Verify existing advances remain unclassified unless explicitly classified.
+Run representative HR/Legal/Data Entry/Bank/Accounting checks and reconcile journal
+totals and bank/cash balances to the maintenance-window baseline.
+Re-enable writes only after Finance and operations sign-off. Monitor API failures,
+duplicate-source conflicts and payment idempotency. Retain the prior backup.
+
+6. Rollback — prefer restore, not destructive Down migrations
+Before new business writes are allowed: stop the new application, restore the
+verified pre-upgrade backup into a NEW database, verify original manifests and
+roles/ACL/files, then switch the old application/configuration to that database.
+Keep the failed/upgraded database for diagnosis; do not overwrite/delete it.
+Do NOT use UnifiedCommissionManagement.Down after new records exist: it drops the
+five unified tables/classification column and narrows fractional precision.
+AllowPartialClaimReceipts.Down explicitly refuses rollback when multiple active
+receipts exist for a claim. Never delete/reverse valid receipts to force rollback.
+After any new business writes: stop writers, preserve a full failure-time backup
+and WAL, and reconcile all post-upgrade entries with Finance before any restore.
+A simple old-backup restore would lose those writes. Use an approved forward fix
+or a reviewed recovery/reconciliation plan; never replay payments blindly.
+
+7. Local tool boundaries
+commission_upgrade_copy.py only accepts source localhost MIS, requires artifacts
+under ignored .runtime, and restores only to the fixed isolated 55439 test target.
+It creates a new database and fails if it exists; it has no reset/delete operation.
+Source checks enforce read-only transactions. Do not weaken these guards to run
+production migrations; production needs its own separately approved procedure.
+commission_upgrade_verify.py tests the read-only reference copy.
+commission_upgrade_workflow.py writes synthetic transactions only to the second
+workflow copy and refuses a copy already containing unified commission records.
+Browser tokens use isolated issuer/audience values and are not persisted to files.

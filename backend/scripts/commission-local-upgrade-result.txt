@@ -1,0 +1,65 @@
+LOCAL MIS UPGRADE COMPLETED — 2026-12-05
+
+Authorization was extended explicitly to the original LOCAL development database
+only. Production upgrade/deployment remains unapproved and was not performed.
+
+Verified target: MIS, loopback ::1, port 5432, PostgreSQL data directory
+C:/Program Files/PostgreSQL/18/data. No application listeners were running on
+5000/5173 before maintenance. The apply guard also required no other MIS clients.
+
+Fresh complete backup:
+  .runtime/commission-local-upgrade-20261205/MIS.backup
+  SHA256 5693e06da65c003ec67d9479227d1ef29d181c5143dbb5e66a2fd1a2a5d955ad
+Restored successfully to mis_local_restore_20261205 on isolated port 55439.
+All 93 original tables / 8,053 rows matched the fresh backup and prior rehearsal.
+No source data or migration-history changes were found since the previous backup.
+
+Applied the exact reviewed/rehearsed SQL (SHA256
+1aafa13a8bcf432454804066b82c382d9955b049f2755ab142ae30efc67e5f84):
+20261115202522_AddActScorePeriods
+20261115204454_AddBankTargets
+20261120130000_AllowPartialClaimReceipts
+20261130133429_UnifiedCommissionManagement
+
+Post-upgrade checks:
+- Every original table's contents preserved, except expected EF history additions.
+- 30 distribution rules, 7 bank rules, 1 tax rule at 2%; zero duplicate versions.
+- Both legacy rules (5% and 100%) unchanged; not automatically reinterpreted.
+- Historical advances remain unclassified; no synthetic financial records created.
+- W.Off 40% remains UNCONFIGURED, six other bank rules inherit approved rates.
+- Actual original-database API and Chrome checks passed: all five settings tabs,
+  four categories, Arabic/English, refresh, failure/retry states; 320 successful
+  commission HTTP responses. API checks for other modules passed too.
+- Backend test run: 673 passed, 0 failed, 0 skipped. All writable PostgreSQL tests
+  ran on the isolated cluster, never on original MIS.
+- Frontend/backend builds and frontend UI guard passed.
+
+Local services left running for manual review:
+  http://127.0.0.1:5173/finance/commissions
+  http://localhost:5000/api/health
+Runtime details: .runtime/commission-local-services.json
+Startup uses MIS:SkipStartupDatabaseChanges=true to prevent automatic migrations,
+seeding and database-writing background startup jobs. Existing login data and
+permissions are unchanged. No credentials or tokens were saved by the checks.
+
+Pkcs warning review (remediation proposed/tested, NOT applied to application):
+PDFsharp 6.2.4 brings System.Security.Cryptography.Pkcs >=8.0.1 transitively.
+Microsoft identifies 8.0.2 as a patched 8.x release for both reported advisories:
+https://github.com/dotnet/runtime/security/advisories/GHSA-2fmv-rv2c-59x7
+https://github.com/dotnet/runtime/security/advisories/GHSA-846f-f764-76mx
+NuGet compatibility/dependency reference:
+https://www.nuget.org/packages/System.Security.Cryptography.Pkcs/8.0.2
+https://www.nuget.org/packages/PDFsharp/6.2.4
+Minimal compatible remediation: add a direct PackageReference to Pkcs 8.0.2 in
+MIS.Infrastructure.csproj to override the vulnerable transitive minimum, restore,
+audit dependencies and rerun application PDF/security regression tests.
+A standalone .NET 10 probe using PDFsharp 6.2.4 + Pkcs 8.0.2 passed PDF creation,
+CMS signing/verification and envelope encryption/decryption. Evidence:
+.runtime/pkcs-compat-probe/result.log
+Application dependencies remain unchanged; the build warning therefore remains.
+
+Production remains a separate operation requiring explicit approval and a fresh
+environment-specific backup/restore rehearsal, migration/schema reconciliation,
+reviewed dependency remediation, Finance sign-off and a maintenance window.
+Use commission-upgrade-deployment-plan.txt for rollout/rollback precautions.
+Never deploy local test credentials, test copies or synthetic workflow records.

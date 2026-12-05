@@ -5,12 +5,12 @@ const fs = require('node:fs');
 const crypto = require('node:crypto');
 const base = process.env.MIS_UI_TEST_URL || 'http://127.0.0.1:5188';
 const api = process.env.MIS_API_TEST_URL || 'http://127.0.0.1:5189/api';
-for (const url of [base, api]) assert.equal(new URL(url).hostname, '127.0.0.1');
+for (const url of [base, api]) assert(['127.0.0.1', 'localhost'].includes(new URL(url).hostname), 'Local hosts only');
 // Synthetic credentials exist ONLY in the explicitly created isolated UI test database.
-const id = 'aaaaaaaa-0000-0000-0000-000000000001';
+const id = process.env.MIS_TEST_USER_ID || 'aaaaaaaa-0000-0000-0000-000000000001';
 const encode = x => Buffer.from(JSON.stringify(x)).toString('base64url');
 const unsigned = encode({ alg: 'HS256', typ: 'JWT' }) + '.' + encode({ sub: id, role: 'Admin', permission: '*', access_version: '1', iss: 'MIS', aud: 'MIS.Frontend', exp: Math.floor(Date.now() / 1000) + 3600 });
-const token = unsigned + '.' + crypto.createHmac('sha256', 'isolated-ui-only-signing-key-not-for-real-use-20261202').update(unsigned).digest('base64url');
+const token = process.env.MIS_TEST_ACCESS_TOKEN || unsigned + '.' + crypto.createHmac('sha256', 'isolated-ui-only-signing-key-not-for-real-use-20261202').update(unsigned).digest('base64url');
 const passed = [], responses = [], errors = [];
 (async () => {
  const browser = await chromium.launch({ executablePath: process.env.MIS_TEST_CHROME, headless: true });
