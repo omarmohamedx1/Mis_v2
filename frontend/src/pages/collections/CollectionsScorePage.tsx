@@ -8,14 +8,14 @@ import { Link } from 'react-router-dom';
 import { BankLogo } from '../../features/collections/components/BankLogo';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
 import { collectionsService } from '../../features/collections/services/collectionsService';
-import type { BankDirectoryItem } from '../../features/collections/types/collections';
+import type { CollectionScoreOrganization } from '../../features/collections/types/score';
 
 type ScoreOrganizationTab = 'banks' | 'companies';
 
 export function CollectionsScorePage() {
   const { ct, isRtl, language } = useCollectionsLocalization();
-  const [banks, setBanks] = useState<BankDirectoryItem[]>([]);
-  const [companies, setCompanies] = useState<BankDirectoryItem[]>([]);
+  const [banks, setBanks] = useState<CollectionScoreOrganization[]>([]);
+  const [companies, setCompanies] = useState<CollectionScoreOrganization[]>([]);
   const [activeTab, setActiveTab] = useState<ScoreOrganizationTab>('banks');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -25,12 +25,9 @@ export function CollectionsScorePage() {
     setLoading(true);
     setHasError(false);
     try {
-      const [bankOrganizations, companyOrganizations] = await Promise.all([
-        collectionsService.banks(),
-        collectionsService.installmentCompanies(),
-      ]);
-      setBanks(bankOrganizations);
-      setCompanies(companyOrganizations);
+      const organizations = await collectionsService.scoreOrganizations();
+      setBanks(organizations.filter(item => item.organizationType === 'BANK'));
+      setCompanies(organizations.filter(item => item.organizationType !== 'BANK'));
     } catch {
       setHasError(true);
     } finally {
@@ -138,7 +135,7 @@ export function CollectionsScorePage() {
                       <BankLogo
                         className="h-16 w-16 rounded-2xl"
                         code={organization.code}
-                        logoUrl={organization.logoUrl}
+                        logoUrl={organization.logoUrl ?? undefined}
                         name={name}
                       />
                       <span className="min-w-0">

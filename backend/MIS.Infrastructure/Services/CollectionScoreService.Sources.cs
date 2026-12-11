@@ -93,11 +93,17 @@ public sealed partial class CollectionScoreService
         var portfolio = await _db.CollectionPortfolios.SingleAsync(item => item.Id == portfolioId, token);
         if (SourceVersion(portfolio.SettingsJson) != request.ExpectedVersion)
             throw new HrConflictException("Source settings changed. Reload before saving.");
+        var hasRows = await _db.CollectionScoreValues.AnyAsync(x => x.OrganizationId == organizationId && x.PortfolioId == portfolioId
+            && x.PortfolioType == NormalizePortfolio(portfolioType) && x.ReportingPeriod == period, token);
+        if (await HasFrozenScoreAsync(organizationId, NormalizePortfolio(portfolioType), portfolioId, period, hasRows, token))
+            throw new HrConflictException("Calculated evaluations are read-only. Their approved sources cannot be replaced here.");
         if (!await _db.BankPortfolioImports.AnyAsync(item => item.Id == request.OpeningImportId && item.BankId == organizationId &&
                 item.PortfolioId == portfolioId && item.Status == "COMPLETED" && !item.IsArchived, token))
             throw new HrValidationException("Choose a completed import belonging to this bank and portfolio.");
         var rows = await ReadOpeningAsync(organizationId, portfolioId, request.OpeningImportId, token);
         if (rows is null || rows.Length == 0) throw new HrValidationException("The opening file is unavailable or its accounts do not match unique system cases in this portfolio.");
+        var before = portfolio.SettingsJson;
+        await PreserveTargetPolicyAsync(organizationId, NormalizePortfolio(portfolioType), portfolioId, period, token);
         var settings = JsonNode.Parse(portfolio.SettingsJson)!.AsObject();
         var periods = settings["scorePeriods"] as JsonObject ?? new JsonObject();
         if (settings["scorePeriods"] is null) settings["scorePeriods"] = periods;
@@ -108,6 +114,8 @@ public sealed partial class CollectionScoreService
             configuredBy = _user.UserId, configuredAt = DateTimeOffset.UtcNow
         });
         portfolio.Update(portfolio.NameArabic, portfolio.NameEnglish, portfolio.CurrencyCode, portfolio.TargetAmount, settings.ToJsonString(), portfolio.IsActive);
+        _db.FinancialAuditLogs.Add(new(_user.UserId, "CollectionScoreSourceConfigured", "CollectionScoreSource", portfolioId,
+            before, portfolio.SettingsJson, FormatPeriod(period), DateTimeOffset.UtcNow));
         await _db.SaveChangesAsync(token);
         await transaction.CommitAsync(token);
     }

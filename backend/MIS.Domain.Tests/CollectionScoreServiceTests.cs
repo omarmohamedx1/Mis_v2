@@ -15,10 +15,80 @@ namespace MIS.Domain.Tests;
 
 public sealed class CollectionScoreServiceTests
 {
+    [Theory]
+    [InlineData("BANK")]
+    [InlineData("CONSUMER_FINANCE")]
+    [InlineData("FINANCIAL_INSTITUTION")]
+    [InlineData("OTHER")]
+    public async Task New_entities_and_existing_unclassified_portfolios_are_discovered_without_inventing_classifications(string kind)
+    {
+        await using var f = new Fixture();
+        var org = new ClientOrganization("FUTURE", "Future", "Future", kind, f.Now);
+        var portfolio = new CollectionPortfolio(org.Id, "MAIN", "Main", "Main", "EGP", f.Now);
+        f.Db.AddRange(org, portfolio); await f.Db.SaveChangesAsync();
+        Assert.Contains(await f.Service.GetOrganizationsAsync(default), x => x.Id == org.Id);
+        var directory = await f.Service.GetAllPortfoliosAsync(org.Id, default);
+        Assert.Single(directory); Assert.Null(directory.Single().PrimaryClassification);
+        var result = await f.Service.GetDashboardAsync(org.Id, "GENERAL", portfolio.Id, "2026-11", default);
+        Assert.Equal(6, result.Buckets.Count); Assert.True(result.CanEditTargets); Assert.False(result.UsesReferenceDefaults);
+        Assert.All(result.Buckets.SelectMany(x => x.Categories), x => { Assert.Null(x.TargetPercent); Assert.Null(x.Weight); Assert.Null(x.Score); });
+        Assert.Null(result.Summary.Paid); Assert.Null(result.Summary.UpperTableScore);
+        Assert.Null(portfolio.PrimaryClassification); Assert.Empty(await f.Db.CollectionScoreValues.ToArrayAsync());
+        await Assert.ThrowsAsync<HrNotFoundException>(() => f.Service.GetDashboardAsync(org.Id, "ACT", portfolio.Id, "2026-11", default));
+        await Assert.ThrowsAsync<HrNotFoundException>(() => f.Service.GetDashboardAsync(f.Bank.Id, "GENERAL", portfolio.Id, "2026-11", default));
+        var denied = new CollectionScoreService(f.Db, new Principal(f.Actor, false));
+        Assert.Empty(await denied.GetOrganizationsAsync(default));
+        await Assert.ThrowsAsync<HrNotFoundException>(() => denied.GetAllPortfoliosAsync(org.Id, default));
+    }
+
     [Fact]
-    public async Task Unsaved_settings_use_all_screenshot_targets_and_weights_without_creating_database_rows()
+    public async Task Inactive_portfolios_remain_available_for_historical_score_access()
+    {
+        await using var f = new Fixture();
+        var archived = f.Portfolio(f.Bank.Id, "WO");
+        archived.Update(archived.NameArabic, archived.NameEnglish, archived.CurrencyCode, archived.TargetAmount, archived.SettingsJson, false);
+        await f.Db.SaveChangesAsync();
+
+        var portfolios = await f.Service.GetAllPortfoliosAsync(f.Bank.Id, default);
+        Assert.Contains(portfolios, item => item.Id == archived.Id);
+
+        var dashboard = await f.Service.GetDashboardAsync(f.Bank.Id, "WO", archived.Id, "2026-11", default);
+        Assert.Equal(archived.Id, dashboard.Portfolio.Id);
+    }
+
+    [Fact]
+    public async Task Inactive_organizations_remain_available_for_historical_score_access()
+    {
+        await using var f = new Fixture();
+        f.Bank.Update(f.Bank.NameArabic, f.Bank.NameEnglish, f.Bank.OrganizationType, f.Bank.ContactEmail,
+            f.Bank.ContactPhone, f.Bank.SettingsJson, false, f.Now);
+        await f.Db.SaveChangesAsync();
+
+        Assert.Contains(await f.Service.GetOrganizationsAsync(default), item => item.Id == f.Bank.Id);
+        var dashboard = await f.Service.GetDashboardAsync(f.Bank.Id, "ACT", f.Main.Id, "2026-11", default);
+        Assert.Equal(f.Bank.Id, dashboard.Organization.Id);
+    }
+
+    [Fact]
+    public async Task Source_binding_does_not_approve_reference_targets_and_editability_does_not_depend_on_available_data()
+    {
+        await using var f = new Fixture();
+        f.Case(f.Main, f.Import.Id, 16); await f.Db.SaveChangesAsync();
+        var empty = await f.Service.GetDashboardAsync(f.Bank.Id, "ACT", f.Main.Id, "2026-11", default);
+        Assert.True(empty.CanEditTargets); Assert.False(empty.UsesReferenceDefaults);
+        await f.Bind("2026-11");
+        var configured = await f.Service.GetDashboardAsync(f.Bank.Id, "ACT", f.Main.Id, "2026-11", default);
+        Assert.True(configured.CanEditTargets); Assert.False(configured.UsesReferenceDefaults);
+        Assert.Equal(16m, configured.Summary.Paid);
+        Assert.Contains("MISSING_TARGETS", configured.Buckets.Single(x => x.Code == "BKT2").Issues!);
+        Assert.Single(await f.Db.FinancialAuditLogs.Where(x => x.Action == "CollectionScoreSourceConfigured").ToArrayAsync());
+    }
+
+    [Fact]
+    public async Task Existing_source_month_retains_reference_defaults_without_creating_database_rows()
     {
         await using var fixture = new Fixture();
+        fixture.Main.Update("Portfolio", "Portfolio", "EGP", null, "{\"scorePeriods\":{\"2026-11\":{}}}", true);
         await fixture.Db.SaveChangesAsync();
         var dashboard = await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default);
         var expected = new (string Bucket, decimal Stab, decimal? BwdTarget, decimal NormTarget, decimal FwdTarget, decimal? BwdWeight, decimal? NormWeight, decimal FwdWeight)[]
@@ -81,12 +151,12 @@ public sealed class CollectionScoreServiceTests
         {
             var dashboard = await fixture.Service.GetDashboardAsync(scope.Item1, scope.Item2, scope.Item3, scope.Item4, default);
             var bwd = dashboard.Buckets.Single(item => item.Code == "BKT2").Categories.Single(item => item.Category == "BWD");
-            Assert.Equal(20m, bwd.TargetPercent); Assert.Equal(9m, bwd.Weight);
+            Assert.Null(bwd.TargetPercent); Assert.Null(bwd.Weight);
         }
     }
 
     [Fact]
-    public async Task Empty_saved_settings_use_screenshot_defaults_instead_of_hiding_them()
+    public async Task New_empty_saved_settings_remain_unconfigured_instead_of_inheriting_reference_contracts()
     {
         await using var fixture = new Fixture();
         await fixture.Db.SaveChangesAsync();
@@ -98,12 +168,9 @@ public sealed class CollectionScoreServiceTests
         var saved = (await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default))
             .Buckets.Single(item => item.Code == "BKT5");
         var cells = saved.Categories.ToDictionary(item => item.Category);
-        Assert.Equal(-5m, cells["STAB"].TargetPercent);
-        Assert.Equal(10m, cells["BWD"].TargetPercent); Assert.Equal(7m, cells["BWD"].Weight);
-        Assert.Equal(5m, cells["NORM"].TargetPercent); Assert.Equal(3m, cells["NORM"].Weight);
-        Assert.Equal(90m, cells["FWD"].TargetPercent); Assert.Equal(6m, cells["FWD"].Weight);
-        Assert.DoesNotContain("MISSING_TARGETS", saved.Issues!);
-        Assert.DoesNotContain("MISSING_WEIGHTS", saved.Issues!);
+        Assert.All(cells.Values, cell => { Assert.Null(cell.TargetPercent); Assert.Null(cell.Weight); });
+        Assert.Contains("MISSING_TARGETS", saved.Issues!);
+        Assert.Contains("MISSING_WEIGHTS", saved.Issues!);
     }
 
     [Fact]
@@ -314,10 +381,10 @@ public sealed class CollectionScoreServiceTests
         public Task DeleteAsync(string key, CancellationToken token) => throw new NotSupportedException();
         public Task<bool> ExistsAsync(string key, CancellationToken token) => Task.FromResult(true);
     }
-    private sealed record Principal(Guid UserId) : ICurrentUserContext
+    private sealed record Principal(Guid UserId, bool Admin = true) : ICurrentUserContext
     {
         public string Username => "test";
-        public IReadOnlyCollection<string> Roles => [SystemRoleNames.Admin];
-        public IReadOnlyCollection<string> Permissions => ["*"];
+        public IReadOnlyCollection<string> Roles => Admin ? [SystemRoleNames.Admin] : [];
+        public IReadOnlyCollection<string> Permissions => Admin ? ["*"] : [];
     }
 }

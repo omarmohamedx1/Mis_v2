@@ -24,6 +24,9 @@ const reasons: Record<string, [string, string]> = {
 
 export function scoreCalculationText(data: CollectionScoreDashboard, arabic: boolean): string {
   const index = arabic ? 0 : 1;
+  if (data.canEditTargets && !data.calculationVersion) return arabic
+    ? 'جدول BKT يستخدم مصدر الشهر المحدد ومستهدفات المحفظة. النتائج غير المتاحة موضحة داخل كل مجموعة. الإجمالي المعروض هو مجموع جدول BKT1–5، وليس معادلة التقييم الإجمالي.'
+    : 'The BKT table uses the selected month’s source and portfolio targets. Unavailable results are explained in each group. The displayed total is the BKT1–5 table sum, not the overall evaluation formula.';
   if (!data.calculationStatus || data.calculationStatus === 'MANUAL') return arabic
     ? 'تقييم يدوي محفوظ؛ لا يتم استبداله تلقائيًا. الملخص المحسوب غير متاح لهذا السجل.'
     : 'Preserved manual evaluation; never replaced automatically. A calculated summary is unavailable for this record.';

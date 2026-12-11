@@ -40,6 +40,8 @@ export interface CollectionScorePortfolio {
   nameArabic: string;
   nameEnglish: string;
   currencyCode: string;
+  primaryClassification?: 'ACT' | 'WO' | 'CORP' | null;
+  subClassification?: string | null;
 }
 
 export interface CollectionScoreDashboard {
@@ -47,10 +49,12 @@ export interface CollectionScoreDashboard {
   calculationIssues?: string[];
   calculationVersion?: string | null;
   organization: CollectionScoreOrganization;
-  portfolioType: 'ACT' | 'WO' | 'CORP';
+  portfolioType: 'ACT' | 'WO' | 'CORP' | 'GENERAL';
   portfolio: CollectionScorePortfolio;
   reportingPeriod: string;
   canEdit: boolean;
+  canEditTargets?: boolean;
+  usesReferenceDefaults?: boolean;
   summary: {
     totalDueAmount: number | null;
     paid: number | null;

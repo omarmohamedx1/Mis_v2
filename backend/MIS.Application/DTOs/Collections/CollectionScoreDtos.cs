@@ -42,7 +42,9 @@ public sealed record CollectionScorePortfolioDto(
     string Code,
     string NameArabic,
     string NameEnglish,
-    string CurrencyCode);
+    string CurrencyCode,
+    string? PrimaryClassification = null,
+    string? SubClassification = null);
 
 public sealed record CollectionScoreDashboardDto(
     CollectionScoreOrganizationDto Organization,
@@ -54,7 +56,9 @@ public sealed record CollectionScoreDashboardDto(
     IReadOnlyCollection<CollectionScoreBucketDto> Buckets,
     string CalculationStatus = "MANUAL",
     IReadOnlyCollection<string>? CalculationIssues = null,
-    string? CalculationVersion = null);
+    string? CalculationVersion = null,
+    bool CanEditTargets = false,
+    bool UsesReferenceDefaults = false);
 
 public sealed record CollectionScorePeriodsDto(string CurrentPeriod, IReadOnlyCollection<string> Periods);
 

@@ -50,7 +50,7 @@ Cached workbook values: BKT1 opening balance 6,908,831.115; FWD balance −3,912
 
 ## Implemented BKT table
 
-The user explicitly approved the screenshot target percentages and weights as editable defaults. Missing or blank target/weight fields in BKT1–5 use the following values, including blank fields in legacy saved rows. Saved numbers, including explicit zeroes, take precedence; clearing a field restores its screenshot default. Reading defaults does not insert or overwrite database records. Edits use the existing **Edit Numbers → Save** flow and apply only to the selected bank, classification, specific portfolio and reporting month. A new month starts with these defaults rather than copying another month's overrides.
+The existing implementation contains the following reference targets and weights. They are retained only for legacy score periods that were already configured before entity-scoped configuration was introduced; explicit saved numbers, including zeroes, take precedence. These reference values are not automatically assigned to a newly created entity, portfolio or month. New scopes start unconfigured, and authorized users must enter that entity's approved values. Edits and source bindings are stored independently for the selected organization, portfolio and reporting month; no values are copied from another entity or historical month. Reading legacy defaults does not insert or overwrite database records.
 
 | BKT | STAB target (derived) | BWD target | NORM target | FWD target | BWD weight | NORM weight | FWD weight |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -60,7 +60,9 @@ The user explicitly approved the screenshot target percentages and weights as ed
 | 4 | 5% | 10% | 5% | 80% | 7 | 3 | 6 |
 | 5 | −5% | 10% | 5% | 90% | 7 | 3 | 6 |
 
-This approval applies to these target percentages and weights only. Case counts, balances, payments and calculated scores still come from the selected MIS data source. BKT6 has no screenshot default and remains independently configurable.
+The BKT5 values were checked against the local `Premium Score And Rank - Oct'2026 -Nada.xlsx` reference workbook. Its SHA-256 (`d12e2260463f0b3d66f33268c2ca393b81c6951dc348d8001d964c9ec0ba1af4`) matches the test fixture's recorded source hash. `Drop!K15:K17` contains FWD 90%, BWD 10%, and NORM 5%; their 105% total yields the derived STAB target of −5%. No BKT5 target or formula was changed. The approved ACT engine still requires explicit `AllowNegativeStabilityTarget` approval for this condition.
+
+These reference values apply to targets and weights only. Case counts, balances, payments and calculated scores still come from the selected MIS data source. BKT6 has no reference default and remains independently configurable.
 
 The Score dashboard calculates the upper BKT1–5 table and the separate BKT6/MORE dues ratio. BKT1 NORM and all STAB rows have no weight or score. Target percentages and applicable weights are the only editable score cells; server saves discard client-supplied counts, balances, variances and scores. STAB target is the residual and may be negative (e.g. −5%). All calculations retain decimal precision; rounding occurs only for display, so totals can differ by a cent from the sum of displayed scores.
 
@@ -68,7 +70,7 @@ The summary `upperTableScore` is explicitly labelled as the BKT1–5 upper-table
 
 ### Binding actual MIS data to a month
 
-Use **Configure month data** inside each bank → classification → specific portfolio → reporting month. Choose a completed import in that exact scope, declare that it contains the complete opening population, select either approved system payments or reconciled imported month payments, and explicitly confirm reconciliation. Configure column names when they differ from the defaults. The source is saved under portfolio `SettingsJson.scorePeriods[yyyy-MM]`; unrelated portfolio settings are preserved. Source edits use a serializable transaction and an expected settings hash.
+Use **Configure month data** inside each organization → portfolio → reporting month. Choose a completed import in that exact scope, declare that it contains the complete opening population, select either approved system payments or reconciled imported month payments, and explicitly confirm reconciliation. Configure column names when they differ from the defaults. The source is saved under portfolio `SettingsJson.scorePeriods[yyyy-MM]`; unrelated portfolio settings are preserved. Source edits use a serializable transaction and an expected settings hash.
 
 Default columns: `Current BKT` (opening ordinal 1–6 or BKT More), `Current Balance` (opening balance), `StartingTotal Dues`, `Payment`, and `BKT0` through `BKT5` (dues bands). Missing/invalid money is never converted to zero. Imported payment must represent the selected month's payment, rather than an all-time or last-payment value. SYSTEM payments are restricted to approved, non-reversed payments in `[month start, next month start)` and are never added to imported payments.
 

@@ -8,13 +8,13 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { BankLogo } from '../../features/collections/components/BankLogo';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
 import {
-  PRIMARY_OPTIONS,
   displayPrimary,
   isUuid,
   type PrimaryClassification,
 } from '../../features/collections/organizationClassification';
 import { collectionsService } from '../../features/collections/services/collectionsService';
-import type { BankDirectoryItem } from '../../features/collections/types/collections';
+import type { CollectionScoreOrganization } from '../../features/collections/types/score';
+import type { CollectionScorePortfolio } from '../../features/collections/types/score';
 
 const portfolioIcons: Record<PrimaryClassification, ComponentType<{ className?: string }>> = {
   ACT: WalletCards,
@@ -25,7 +25,8 @@ const portfolioIcons: Record<PrimaryClassification, ComponentType<{ className?: 
 function useScoreOrganization(organizationId: string) {
   const [result, setResult] = useState<{
     organizationId: string;
-    organization?: BankDirectoryItem;
+    organization?: CollectionScoreOrganization;
+    portfolios?: CollectionScorePortfolio[];
     loading: boolean;
     error: boolean;
     notFound: boolean;
@@ -34,12 +35,12 @@ function useScoreOrganization(organizationId: string) {
   const load = useCallback(async () => {
     setResult({ organizationId, loading: true, error: false, notFound: false });
     try {
-      const [banks, companies] = await Promise.all([
-        collectionsService.banks(),
-        collectionsService.installmentCompanies(),
+      const [organizations, portfolios] = await Promise.all([
+        collectionsService.scoreOrganizations(),
+        collectionsService.scoreAllPortfolios(organizationId),
       ]);
-      const match = [...banks, ...companies].find((item) => item.id === organizationId);
-      setResult({ organizationId, organization: match, loading: false, error: false, notFound: !match });
+      const match = organizations.find((item) => item.id === organizationId);
+      setResult({ organizationId, organization: match, portfolios, loading: false, error: false, notFound: !match });
     } catch {
       setResult({ organizationId, loading: false, error: true, notFound: false });
     }
@@ -56,7 +57,7 @@ function useScoreOrganization(organizationId: string) {
 }
 
 function ScoreOrganizationHeader({ organization, name, eyebrow }: {
-  organization: BankDirectoryItem;
+  organization: CollectionScoreOrganization;
   name: string;
   eyebrow: string;
 }) {
@@ -68,7 +69,7 @@ function ScoreOrganizationHeader({ organization, name, eyebrow }: {
           <BankLogo
             className="h-16 w-16 shrink-0 rounded-2xl"
             code={organization.code}
-            logoUrl={organization.logoUrl}
+            logoUrl={organization.logoUrl ?? undefined}
             name={name}
           />
           <span className="truncate">{name}</span>
@@ -83,9 +84,15 @@ function OrganizationLoading() {
 }
 
 export function CollectionsScoreOrganizationPage() {
+  const { organizationId = '' } = useParams();
+  if (!isUuid(organizationId)) return <Navigate to="/collections/score" replace />;
+  return <ScoreOrganization key={organizationId} />;
+}
+
+function ScoreOrganization() {
   const { ct, language } = useCollectionsLocalization();
   const { organizationId = '' } = useParams();
-  const { organization, loading, error, notFound, retry } = useScoreOrganization(organizationId);
+  const { organization, portfolios = [], loading, error, notFound, retry } = useScoreOrganization(organizationId);
 
   if (!isUuid(organizationId)) return <Navigate to="/collections/score" replace />;
   if (loading) return <OrganizationLoading />;
@@ -116,7 +123,7 @@ export function CollectionsScoreOrganizationPage() {
       <ScoreOrganizationHeader eyebrow={ct('score')} name={name} organization={organization} />
       <p className="mb-6 text-sm leading-6 text-slate-500">{ct('scoreChoosePortfolio')}</p>
       <section className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-label={ct('scoreChoosePortfolio')}>
-        {PRIMARY_OPTIONS.map((portfolio) => {
+        {[...new Set(portfolios.map(item => item.primaryClassification).filter((value): value is PrimaryClassification => !!value))].map((portfolio) => {
           const Icon = portfolioIcons[portfolio];
           return (
             <Link
@@ -135,6 +142,11 @@ export function CollectionsScoreOrganizationPage() {
             </Link>
           );
         })}
+        {portfolios.length === 0 ? <EmptyState title={ct('scoreNoPortfolios')} description={ct('scoreNoPortfoliosDescription')} /> : null}
+        {portfolios.filter(item => !item.primaryClassification).map(item => <Link to={`/collections/score/${organizationId}/general/portfolios/${item.id}`} key={item.id} className="rounded-2xl border border-mis-border bg-white p-5 shadow-sm hover:border-mis-primary">
+          <strong>{language === 'ar' ? item.nameArabic : item.nameEnglish}</strong>
+          <p className="mt-2 text-sm">{language === 'ar' ? 'محفظة موجودة بدون تصنيف — فتح التقييم' : 'Existing unclassified portfolio — Open Score'}</p>
+        </Link>)}
       </section>
     </div>
   );

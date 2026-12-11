@@ -47,6 +47,11 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
         _actEnabled = options?.Value.Enabled == true;
     }
 
+    public async Task<IReadOnlyCollection<CollectionScoreOrganizationDto>> GetOrganizationsAsync(CancellationToken token) =>
+        await AccessibleOrganizations().OrderBy(x => x.NameEnglish)
+            .Select(x => new CollectionScoreOrganizationDto(x.Id, x.Code, x.NameArabic, x.NameEnglish, x.OrganizationType,
+                string.IsNullOrWhiteSpace(x.LogoStorageKey) ? null : CollectionsBrandingService.LogoUrl(x.Id))).ToArrayAsync(token);
+
     public async Task<IReadOnlyCollection<CollectionScorePortfolioDto>> GetPortfoliosAsync(Guid organizationId, string portfolioType, CancellationToken token)
     {
         _ = await RequireOrganizationAsync(organizationId, token);
@@ -59,8 +64,16 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                 item.Code,
                 item.NameArabic,
                 item.NameEnglish,
-                item.CurrencyCode))
+                item.CurrencyCode, item.PrimaryClassification, item.SubClassification))
             .ToArrayAsync(token);
+    }
+
+    public async Task<IReadOnlyCollection<CollectionScorePortfolioDto>> GetAllPortfoliosAsync(Guid organizationId, CancellationToken token)
+    {
+        _ = await RequireOrganizationAsync(organizationId, token);
+        return await AccessiblePortfolios(organizationId, null).OrderBy(x => x.PrimaryClassification).ThenBy(x => x.SubClassification).ThenBy(x => x.NameEnglish)
+            .Select(x => new CollectionScorePortfolioDto(x.Id, x.OrganizationId, x.Code, x.NameArabic, x.NameEnglish,
+                x.CurrencyCode, x.PrimaryClassification, x.SubClassification)).ToArrayAsync(token);
     }
 
     public async Task<CollectionScoreDashboardDto> GetDashboardAsync(Guid organizationId, string portfolioType, Guid portfolioId, string? reportingPeriod, CancellationToken token)
@@ -77,13 +90,15 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                            item.ReportingPeriod == period)
             .ToArrayAsync(token);
         var source = await LoadSourceAsync(organizationId, portfolioId, portfolio.SettingsJson, period, token);
+        var useReferenceDefaults = UsesReferenceDefaults(portfolio.SettingsJson, period, storedValues.Length > 0);
         var buckets = BucketCodes.Select(code =>
         {
             var rows = storedValues.Where(item => item.Bucket == code).ToArray();
             var cells = BucketCategories[code].Select(category =>
             {
                 var existing = rows.SingleOrDefault(item => item.Category == category);
-                var defaults = DefaultCell(code, category);
+                var defaults = useReferenceDefaults ? DefaultCell(code, category)
+                    : new CollectionScoreCellDto(category, null, null, null, null, null, null, null, null, null);
                 return existing is null ? defaults : MapCell(existing) with
                 {
                     TargetPercent = existing.TargetPercent ?? defaults.TargetPercent,
@@ -113,7 +128,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                 organization.OrganizationType,
                 string.IsNullOrWhiteSpace(organization.LogoStorageKey) ? null : CollectionsBrandingService.LogoUrl(organization.Id)),
             normalizedPortfolio,
-            new CollectionScorePortfolioDto(portfolio.Id, portfolio.OrganizationId, portfolio.Code, portfolio.NameArabic, portfolio.NameEnglish, portfolio.CurrencyCode),
+            new CollectionScorePortfolioDto(portfolio.Id, portfolio.OrganizationId, portfolio.Code, portfolio.NameArabic, portfolio.NameEnglish, portfolio.CurrencyCode, portfolio.PrimaryClassification, portfolio.SubClassification),
             FormatPeriod(period),
             CanEdit(),
             new CollectionScoreSummaryDto(
@@ -127,7 +142,9 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             buckets,
             calculation?.Status ?? "MANUAL",
             calculation?.Issues ?? ["MANUAL_PRESERVED"],
-            calculation?.Buckets.Count > 0 ? ActScoreEngine.ModelVersion : null);
+            calculation?.Buckets.Count > 0 ? ActScoreEngine.ModelVersion : null,
+            CanEdit() && !await HasFrozenScoreAsync(organizationId, normalizedPortfolio, portfolioId, period, storedValues.Length > 0, token),
+            useReferenceDefaults);
     }
 
     public async Task<CollectionScorePeriodsDto> GetPeriodsAsync(Guid organizationId, string portfolioType, Guid portfolioId, CancellationToken token)
@@ -250,6 +267,9 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             && await _db.ActScorePeriods.AnyAsync(x => x.OrganizationId == organizationId && x.PortfolioId == portfolioId && x.ReportingPeriod == period, token)
             && !await _db.CollectionScoreValues.AnyAsync(x => x.OrganizationId == organizationId && x.PortfolioId == portfolioId && x.PortfolioType == normalizedPortfolio && x.ReportingPeriod == period, token))
             throw new HrConflictException("Calculated evaluations are read-only. Manual historical evaluations are preserved separately.");
+        // Capture the existing month's fallback policy before inserting its first row.
+        // New scopes never inherit another institution's contractual targets.
+        await PreserveTargetPolicyAsync(organizationId, normalizedPortfolio, portfolioId, period, token);
         var existingRows = await _db.CollectionScoreValues
             .Where(item => item.OrganizationId == organizationId &&
                            item.PortfolioType == normalizedPortfolio &&
@@ -319,7 +339,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
     private async Task<ClientOrganization> RequireOrganizationAsync(Guid organizationId, CancellationToken token)
     {
         var organization = await AccessibleOrganizations()
-            .SingleOrDefaultAsync(item => item.Id == organizationId && item.IsActive, token);
+            .SingleOrDefaultAsync(item => item.Id == organizationId, token);
         if (organization is null)
             throw new HrNotFoundException("The organization was not found or is outside your access scope.");
         return organization;
@@ -330,7 +350,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             .SingleOrDefaultAsync(item => item.Id == portfolioId, token)
         ?? throw new HrNotFoundException("The portfolio was not found or is outside your access scope.");
 
-    private IQueryable<CollectionPortfolio> AccessiblePortfolios(Guid organizationId, string portfolioType)
+    private IQueryable<CollectionPortfolio> AccessiblePortfolios(Guid organizationId, string? portfolioType)
     {
         var userId = _user.UserId;
         var global = HasRole(SystemRoleNames.Admin) ||
@@ -339,8 +359,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                      HasRole(SystemRoleNames.CollectionsAuditor);
         return _db.CollectionPortfolios.AsNoTracking().Where(portfolio =>
             portfolio.OrganizationId == organizationId &&
-            portfolio.PrimaryClassification == portfolioType &&
-            portfolio.IsActive &&
+            (portfolioType == null || portfolio.PrimaryClassification == portfolioType || portfolioType == "GENERAL" && portfolio.PrimaryClassification == null) &&
             (global ||
              _db.CollectionUserAccess.Any(access =>
                  access.UserId == userId &&
@@ -363,8 +382,6 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                      HasRole(SystemRoleNames.CollectionsReviewer) ||
                      HasRole(SystemRoleNames.CollectionsAuditor);
         return _db.CollectionClientOrganizations.AsNoTracking().Where(organization =>
-            (organization.OrganizationType == CollectionsValues.OrganizationTypes.Bank ||
-             organization.OrganizationType == CollectionsValues.OrganizationTypes.ConsumerFinance) &&
             (global ||
              _db.CollectionUserAccess.Any(access => access.UserId == userId && access.OrganizationId == organization.Id) ||
              _db.CollectionCases.Any(collectionCase =>
@@ -435,9 +452,9 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
     private static string NormalizePortfolio(string value)
     {
         var normalized = value.Trim().ToUpperInvariant();
-        return normalized is "ACT" or "WO" or "CORP"
+        return normalized is "ACT" or "WO" or "CORP" or "GENERAL"
             ? normalized
-            : throw new HrValidationException("Portfolio type must be ACT, WO, or CORP.");
+            : throw new HrValidationException("Portfolio type must be ACT, WO, CORP, or GENERAL for an unclassified portfolio.");
     }
 
     private static string NormalizeBucket(string value)
@@ -479,8 +496,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
 
     private static CollectionScoreCellDto DefaultCell(string bucket, string category)
     {
-        // User-approved screenshot defaults also fill blank fields in legacy saved rows.
-        // An explicit zero is a saved override, not a missing value.
+        // Legacy reference defaults are opt-in per period; an explicit zero remains an override.
         (decimal? Target, decimal? Weight) defaults = (bucket, category) switch
         {
             ("BKT1", "NORM") => (10m, null),

@@ -1,3 +1,4 @@
+import { normalizeScoreClassification } from '../../features/collections/scoreScope';
 import { ArrowLeft, ArrowRight, BriefcaseBusiness } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
@@ -7,34 +8,38 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BankLogo } from '../../features/collections/components/BankLogo';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
-import { displayPrimary, isUuid, normalizePrimary } from '../../features/collections/organizationClassification';
+import { displayPrimary, isUuid } from '../../features/collections/organizationClassification';
 import { collectionsService } from '../../features/collections/services/collectionsService';
-import type { BankDirectoryItem } from '../../features/collections/types/collections';
+import type { CollectionScoreOrganization } from '../../features/collections/types/score';
 import type { CollectionScorePortfolio } from '../../features/collections/types/score';
 
 interface PageData {
-  organization?: BankDirectoryItem;
+  organization?: CollectionScoreOrganization;
   portfolios: CollectionScorePortfolio[];
   loading: boolean;
   error: boolean;
 }
 
 export function CollectionsScorePortfolioPage() {
+  const { organizationId = '', portfolioType = '' } = useParams();
+  return <ScorePortfolios key={`${organizationId}/${portfolioType}`} />;
+}
+
+function ScorePortfolios() {
   const { ct, language, isRtl } = useCollectionsLocalization();
   const { organizationId = '', portfolioType = '' } = useParams();
-  const classification = normalizePrimary(portfolioType);
+  const classification = normalizeScoreClassification(portfolioType);
   const [data, setData] = useState<PageData>({ portfolios: [], loading: true, error: false });
 
   const load = useCallback(async () => {
     if (!classification || !isUuid(organizationId)) return;
     setData(current => ({ ...current, loading: true, error: false }));
     try {
-      const [banks, companies, portfolios] = await Promise.all([
-        collectionsService.banks(),
-        collectionsService.installmentCompanies(),
+      const [organizations, portfolios] = await Promise.all([
+        collectionsService.scoreOrganizations(),
         collectionsService.scorePortfolios(organizationId, classification),
       ]);
-      const organization = [...banks, ...companies].find(item => item.id === organizationId);
+      const organization = organizations.find(item => item.id === organizationId);
       setData({ organization, portfolios, loading: false, error: false });
     } catch {
       setData(current => ({ ...current, loading: false, error: true }));
@@ -81,7 +86,7 @@ export function CollectionsScorePortfolioPage() {
             <BankLogo
               className="h-16 w-16 shrink-0 rounded-2xl"
               code={data.organization.code}
-              logoUrl={data.organization.logoUrl}
+              logoUrl={data.organization.logoUrl ?? undefined}
               name={organizationName}
             />
             <span className="truncate">{organizationName}</span>
@@ -111,7 +116,8 @@ export function CollectionsScorePortfolioPage() {
                   <BriefcaseBusiness className="h-6 w-6" aria-hidden="true" />
                 </span>
                 <span className="mt-6 min-w-0">
-                  <strong className="block truncate text-xl font-bold text-mis-navy">{name}</strong>
+                  <strong className="block break-words text-xl font-bold text-mis-navy">{name}</strong>
+                  <span className="mt-1 block text-sm font-semibold text-mis-primary">{portfolio.subClassification || (language === 'ar' ? 'بدون تقسيم فرعي' : 'No subdivision')}</span>
                   <span className="mt-2 flex items-center justify-between gap-3 text-sm text-slate-500">
                     <span data-bidi="ltr">{portfolio.code}</span>
                     <span className="inline-flex items-center gap-1 font-semibold text-mis-primary">

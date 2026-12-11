@@ -2,7 +2,7 @@
 
 ## Scope and safety
 
-Implemented locally only. No database was contacted by the implementation or tests; service tests use isolated EF InMemory stores. No application startup, migration execution, seed, import, production operation, push or deployment is part of this change.
+Implemented locally only. Engine/service unit tests use isolated EF InMemory stores. The broader Score HTTP/browser verification uses the disposable local PostgreSQL copy managed by `backend/scripts/score_all_copy.py`; its HTTP runner checks that original source rows remain unchanged. No production migration, seed, import, data mutation, push or deployment was performed.
 
 The existing Score Dashboard keeps its three cards, ten columns, six expandable BKT groups, navigation and edit/save/cancel buttons. Calculated/unavailable evaluations retain the edit button but disable it. Existing manual evaluations remain editable under the existing permissions. No WO/CORP scoring, rankings or commission posting is implemented.
 
@@ -34,7 +34,7 @@ Reference results: balance score 67.59992770007159; MORE 21.825491391292005; ove
 
 ## Persistence and historical behavior
 
-`ActScorePeriod` is a new, immutable source/rule document entity, unique by organization + portfolio + month. JSONB stores typed rule and case/payment snapshots without imposing the old manual-table two-decimal or nonnegative-amount constraints. The portfolio foreign key includes organization ID. Its configuration is included in EF's model, but **no migration or model-snapshot update has been generated or applied**.
+`ActScorePeriod` is an immutable source/rule document entity, unique by organization + portfolio + month. JSONB stores typed rule and case/payment snapshots without imposing the old manual-table two-decimal or nonnegative-amount constraints. The portfolio foreign key includes organization ID. The additive `20261115202522_AddActScorePeriods` migration and model snapshot are present. The isolated PostgreSQL copy used for this verification already contained the table and migration-history entry; this run did not apply a migration or inspect production migration state.
 
 `CollectionScoreValues` and its audits are unchanged. Any existing manual row for the selected scope/month makes the whole month manual: no filling remaining cells with calculated data, no inferred calculated summary, no writeback. GET requests use no-tracking reads and never persist results. The manual save endpoint rejects attempts to create manual cells over a calculated source month; existing manual months retain their existing save behavior.
 
@@ -42,8 +42,8 @@ Period discovery retains historical manual periods and the current month, and, w
 
 ## Remaining requirements before activation
 
-1. Review the added model and create/review an additive migration for `ActScorePeriods` plus the EF model snapshot. Do not edit or drop historical manual/financial records. None has been generated/applied here.
-2. Review API startup before any restart: ordinary signing-key initialization currently calls `MigrateAsync`. The safe-startup setting `MIS__SkipStartupDatabaseChanges=true` avoids this. Adding an EF entity changes the model even while the scoring feature is disabled; this change is **not ready for an unreviewed production restart**.
+1. Review the existing additive migration for `ActScorePeriods` and confirm it is applied to any target database through the approved migration process before enabling the ACT engine. Do not edit or drop historical manual/financial records. No migration was applied during this verification.
+2. Review API startup before any restart: ordinary signing-key initialization currently calls `MigrateAsync`. The safe-startup setting `MIS__SkipStartupDatabaseChanges=true` avoids this. Production migration state and startup were not changed or verified.
 3. Approve and implement the separate preparation workflow for complete period opening/payment snapshots and rule approval. Establish payment cutoff, historical collector ownership, source IDs and currency consistency. No source import or approval endpoint is included in Phase 1.
 4. Approve period-specific targets, weights, rounding precision and any exceptional signed dues, negative stability targets or movement corrections. The existing edit buttons do not configure approved snapshots in Phase 1.
 5. Only after the schema and sources are ready, enable `Collections__ActScoring__Enabled=true`. Default is false; default requests never query the new table and explain that sources are not enabled. WO/CORP remain unavailable unless manual scores already exist.
@@ -59,3 +59,5 @@ npm --prefix frontend run build
 ```
 
 The .NET command runs from `backend`; the npm command runs from the repository root. Build output is isolated from running API assemblies. These commands do not start the API or apply migrations.
+
+The full local API/browser verification is driven by `backend/scripts/score_all_http.py` and uses only the disposable database created by `backend/scripts/score_all_copy.py`. Do not point either script at a production database.

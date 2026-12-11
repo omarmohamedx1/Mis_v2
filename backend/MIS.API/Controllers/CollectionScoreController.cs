@@ -15,6 +15,13 @@ public sealed class CollectionScoreController : ControllerBase
 
     public CollectionScoreController(ICollectionScoreService score) => _score = score;
 
+    [HttpGet("/api/collections/score/organizations")]
+    public Task<IReadOnlyCollection<CollectionScoreOrganizationDto>> Organizations(CancellationToken token) => _score.GetOrganizationsAsync(token);
+
+    [HttpGet("portfolios")]
+    public Task<IReadOnlyCollection<CollectionScorePortfolioDto>> AllPortfolios(Guid organizationId, CancellationToken token) =>
+        _score.GetAllPortfoliosAsync(organizationId, token);
+
     [HttpGet("{portfolioType}/portfolios/{portfolioId:guid}/source")]
     public Task<CollectionScoreSourceDto> Source(Guid organizationId, string portfolioType, Guid portfolioId,
         [FromQuery] string reportingPeriod, CancellationToken token) =>

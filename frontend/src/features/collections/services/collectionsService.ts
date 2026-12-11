@@ -4,7 +4,7 @@ import type { Activity, AssignmentPreview, AutoAssignmentPreview, BankCustomerDe
 import type { ArchiveCaseDetails, ArchiveCasePage, ArchivePortfolioPage, ArchiveSummary, AutoDistributionPreview, BankActivityCaseLookup, BankActivityDetails, BankActivityItem, BankActivityPage, BankActivitySummary, BankComplaintCase, BankComplaintDetails, BankComplaintEmployee, BankComplaintPage, BankComplaintSummary, BankDcrCollector, BankDcrItem, BankDcrPage, BankPortfolioAssignmentPreview, BankPortfolioCaseDetails, BankPortfolioCasePage, BankPortfolioCollector, BankPtpDetails, BankPtpPage, BankPtpSummary, BankVisitCaseLookup, BankVisitDetails, BankVisitPage, BankVisitSummary, CaseDistributionPage, CaseDistributionSummary, DistributionCollector, DistributionImport, DistributionPreview, DistributionResult } from '../types/collections';
 import { classificationFromPathname, classificationQuery } from '../organizationClassification';
 import type { CollectionScoreSource, SaveCollectionScoreSource } from '../types/score';
-import type { CollectionScoreAudit, CollectionScoreBucket, CollectionScoreDashboard, CollectionScorePeriods, CollectionScorePortfolio, SaveCollectionScoreBucket } from '../types/score';
+import type { CollectionScoreOrganization, CollectionScoreAudit, CollectionScoreBucket, CollectionScoreDashboard, CollectionScorePeriods, CollectionScorePortfolio, SaveCollectionScoreBucket } from '../types/score';
 
 function params(values: Record<string, unknown>) {
   const query = new URLSearchParams();
@@ -36,6 +36,8 @@ apiClient.interceptors.request.use(config => {
 export const collectionsService = {
   async scoreSource(organizationId: string, portfolioType: string, portfolioId: string, reportingPeriod: string) { return (await apiClient.get<CollectionScoreSource>(`/collections/score/organizations/${organizationId}/${portfolioType}/portfolios/${portfolioId}/source`, { params: { reportingPeriod } })).data; },
   async saveScoreSource(organizationId: string, portfolioType: string, portfolioId: string, value: SaveCollectionScoreSource) { await apiClient.put(`/collections/score/organizations/${organizationId}/${portfolioType}/portfolios/${portfolioId}/source`, value); },
+  async scoreOrganizations() { return (await apiClient.get<CollectionScoreOrganization[]>(`/collections/score/organizations`)).data; },
+  async scoreAllPortfolios(organizationId: string) { return (await apiClient.get<CollectionScorePortfolio[]>(`/collections/score/organizations/${organizationId}/portfolios`)).data; },
   async scorePortfolios(organizationId: string, portfolioType: string) { return (await apiClient.get<CollectionScorePortfolio[]>(`/collections/score/organizations/${organizationId}/${portfolioType}/portfolios`)).data; },
   async scoreDashboard(organizationId: string, portfolioType: string, portfolioId: string, reportingPeriod?: string) { return (await apiClient.get<CollectionScoreDashboard>(`/collections/score/organizations/${organizationId}/${portfolioType}/portfolios/${portfolioId}`, { params: { reportingPeriod } })).data; },
   async scorePeriods(organizationId: string, portfolioType: string, portfolioId: string) { return (await apiClient.get<CollectionScorePeriods>(`/collections/score/organizations/${organizationId}/${portfolioType}/portfolios/${portfolioId}/periods`)).data; },

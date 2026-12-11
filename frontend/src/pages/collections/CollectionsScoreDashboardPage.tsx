@@ -1,3 +1,4 @@
+import { normalizeScoreClassification, type ScoreClassification } from '../../features/collections/scoreScope';
 import { ProfessionalSelect } from '../../components/forms/ProfessionalSelect';
 import { ArrowLeft, ChevronDown, ChevronUp, Pencil, Save, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react';
@@ -9,7 +10,7 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { BankLogo } from '../../features/collections/components/BankLogo';
 import { CollectionScoreSourceEditor } from '../../features/collections/components/CollectionScoreSourceEditor';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
-import { displayPrimary, isUuid, normalizePrimary, type PrimaryClassification } from '../../features/collections/organizationClassification';
+import { displayPrimary, isUuid } from '../../features/collections/organizationClassification';
 import { collectionsService } from '../../features/collections/services/collectionsService';
 import type { CollectionScoreBucket, CollectionScoreCell, CollectionScoreDashboard, CollectionScoreField, CollectionScorePeriods, SaveCollectionScoreBucket } from '../../features/collections/types/score';
 import { scoreCalculationText } from '../../features/collections/scoreCalculationText';
@@ -110,7 +111,7 @@ function isEditable(category: string, field: CollectionScoreField, bucket?: stri
   return category !== 'STAB' && (field === 'targetPercent' || (field === 'weight' && category !== 'MORE' && !(bucket === 'BKT1' && category === 'NORM')));
 }
 
-function useScoreDashboard(organizationId: string, portfolio: PrimaryClassification, portfolioId: string) {
+function useScoreDashboard(organizationId: string, portfolio: ScoreClassification, portfolioId: string) {
   const [periods, setPeriods] = useState<CollectionScorePeriods>();
   const [searchParams] = useSearchParams();
   const [reportingPeriod, setReportingPeriod] = useState(() => searchParams.get('reportingPeriod') ?? '');
@@ -154,11 +155,16 @@ function useScoreDashboard(organizationId: string, portfolio: PrimaryClassificat
 }
 
 export function CollectionsScoreDashboardPage() {
+  const { organizationId = '', portfolioType = '', portfolioId = '' } = useParams();
+  return <ScoreDashboard key={`${organizationId}/${portfolioType}/${portfolioId}`} />;
+}
+
+function ScoreDashboard() {
   const navigate = useNavigate();
   const actionDialog = useActionDialog();
   const { ct, language, isRtl } = useCollectionsLocalization();
   const { organizationId = '', portfolioType = '', portfolioId = '' } = useParams();
-  const portfolio = normalizePrimary(portfolioType);
+  const portfolio = normalizeScoreClassification(portfolioType);
   const { periods, reportingPeriod, dashboard, loading, error, retry, changePeriod, reload } =
     useScoreDashboard(organizationId, portfolio ?? 'ACT', portfolioId);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -167,6 +173,7 @@ export function CollectionsScoreDashboardPage() {
   const [saveError, setSaveError] = useState('');
   const [saveSuccess, setSaveSuccess] = useState('');
   const [savingBucket, setSavingBucket] = useState('');
+  const [newMonth, setNewMonth] = useState('');
   const locale = language === 'ar' ? 'ar-EG-u-nu-latn' : 'en';
   const dirty = Object.keys(editing).length > 0;
 
@@ -324,6 +331,17 @@ export function CollectionsScoreDashboardPage() {
         )}
       />
 
+      {dashboard.canEdit ? <form className="mb-5 flex flex-wrap items-center gap-3" onSubmit={async event => {
+        event.preventDefault();
+        if (!validTargetPeriod(newMonth) || (dirty && !await actionDialog.confirm(ct('scoreUnsavedConfirm')))) return;
+        setEditing({}); setBucketErrors({}); setSaveError(''); setSaveSuccess(''); changePeriod(newMonth);
+      }}>
+        <label className="text-sm text-slate-600">{language === 'ar' ? 'فتح شهر آخر (YYYY-MM)' : 'Open another month (YYYY-MM)'}
+          <input aria-label={language === 'ar' ? 'شهر جديد' : 'New reporting month'} className="ms-2 w-32 rounded-xl border border-mis-control px-3 py-2" dir="ltr" placeholder="YYYY-MM" value={newMonth} onChange={event => setNewMonth(event.target.value)} />
+        </label>
+        <button className="rounded-xl border border-mis-control px-4 py-2 text-sm font-semibold disabled:opacity-50" disabled={!validTargetPeriod(newMonth)}>{language === 'ar' ? 'فتح الشهر' : 'Open month'}</button>
+      </form> : null}
+
       <section aria-label={ct('scoreSummary')} className="mb-7 grid gap-4 sm:grid-cols-3">
         {summary.map(item => (
           <article className="rounded-2xl border border-mis-border bg-white p-5 shadow-sm" key={item.label}>
@@ -342,14 +360,16 @@ export function CollectionsScoreDashboardPage() {
         {dashboard.summary.unmappedSystemCaseCount > 0 ? <span className="text-amber-800">{ct('scoreUnmappedSystemCases')}: <b>{numberFormat.format(dashboard.summary.unmappedSystemCaseCount)}</b></span> : null}
       </div>
       {!periodAvailable ? <p className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">{ct('scoreIssueMISSING_PERIOD_SOURCE')}</p> : null}
-      {dashboard.canEdit && !dirty ? <CollectionScoreSourceEditor organizationId={organizationId} portfolioType={portfolio} portfolioId={portfolioId} reportingPeriod={reportingPeriod} onSaved={reload} /> : null}
+      {dashboard.canEditTargets && !dirty ? <CollectionScoreSourceEditor key={reportingPeriod} organizationId={organizationId} portfolioType={portfolio} portfolioId={portfolioId} reportingPeriod={reportingPeriod} onSaved={reload} /> : null}
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-mis-navy">{ct('scoreDashboard')}</h2>
           <p className="mt-1 max-w-5xl text-sm leading-6 text-slate-600" role="status">{scoreCalculationText(dashboard, language === 'ar')}</p>
           <p className="mt-1 text-sm text-slate-500">{ct('scoreCalculatedHelp')}</p>
-          <p className="mt-1 text-sm text-slate-500">{ct('scoreDefaultsHelp')}</p>
+          <p className="mt-1 text-sm text-slate-500">{dashboard.usesReferenceDefaults ? ct('scoreDefaultsHelp') : language === 'ar'
+            ? 'حدد مستهدفات وأوزان الجهة المعتمدة لهذا الشهر. الخانات الفارغة غير مهيأة، ولا يتم نسخ قيم بنك آخر.'
+            : 'Enter this entity’s approved targets and weights for this month. Blank fields are unconfigured; another bank’s values are not copied.'}</p>
         </div>
         {saveSuccess ? <p className="text-sm font-semibold text-emerald-700" role="status">{saveSuccess}</p> : null}
         {saveError ? <p className="text-sm font-semibold text-red-700" role="alert">{saveError}</p> : null}
@@ -380,8 +400,8 @@ export function CollectionsScoreDashboardPage() {
                 {dashboard.canEdit && !drafts ? (
                   <button
                     className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-mis-control bg-white px-3 py-2 text-sm font-semibold text-mis-navy hover:border-mis-primary hover:text-mis-primary disabled:cursor-not-allowed disabled:opacity-50"
-                    disabled={!!dashboard.calculationStatus && dashboard.calculationStatus !== 'MANUAL'}
-                    data-tooltip={dashboard.calculationStatus !== 'MANUAL' ? (language === 'ar' ? 'النتائج المحسوبة للقراءة؛ يلزم تجهيز واعتماد مدخلات الفترة.' : 'Calculated results are read-only; prepare and approve period inputs.') : undefined}
+                    disabled={!dashboard.canEditTargets}
+                    data-tooltip={!dashboard.canEditTargets ? (language === 'ar' ? 'النتائج المحسوبة للقراءة؛ يلزم تجهيز واعتماد مدخلات الفترة.' : 'Calculated results are read-only; prepare and approve period inputs.') : undefined}
                     onClick={() => startEditing(bucket)}
                     type="button"
                   >
