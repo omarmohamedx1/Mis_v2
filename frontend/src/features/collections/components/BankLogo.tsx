@@ -1,4 +1,5 @@
 import { Building2 } from 'lucide-react';
+import { useState } from 'react';
 import { brandLogoByCode, resolveBrandCode } from '../../../branding/logoMap';
 import { env } from '../../../config/env';
 
@@ -24,15 +25,31 @@ function absoluteLogoUrl(value: string) {
 }
 
 export function BankLogo({ code, name, logoUrl, className = 'h-16 w-16' }: BankLogoProps) {
+  const [failedRemote, setFailedRemote] = useState<string>();
+  const [failedLocal, setFailedLocal] = useState<string>();
   const key = (code || '').trim().toUpperCase();
   const localCode = resolveBrandCode(key);
   const localSrc = localCode ? brandLogoByCode[localCode] : undefined;
-  const src = logoUrl ? absoluteLogoUrl(logoUrl) : localSrc;
+  const remoteSrc = logoUrl ? absoluteLogoUrl(logoUrl) : undefined;
+  const availableRemote = remoteSrc === failedRemote ? undefined : remoteSrc;
+  const availableLocal = localSrc === failedLocal ? undefined : localSrc;
+  const src = availableRemote ?? availableLocal;
 
   if (src) {
     return (
       <span className={`grid shrink-0 place-items-center overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-sm ${className}`}>
-        <img src={src} alt={`${name} logo`} className="h-full w-full object-contain" loading="lazy" decoding="async" />
+        <img
+          key={src}
+          src={src}
+          alt={`${name} logo`}
+          className="h-full w-full object-contain"
+          loading="lazy"
+          decoding="async"
+          onError={() => {
+            if (availableRemote) setFailedRemote(src);
+            else setFailedLocal(src);
+          }}
+        />
       </span>
     );
   }

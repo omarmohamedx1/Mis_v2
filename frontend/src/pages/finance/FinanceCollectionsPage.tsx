@@ -88,7 +88,7 @@ export function FinanceCollectionsPage() {
             <th className="px-5 py-4 text-end">{f.text('الإجمالي', 'Gross amount')}</th>
             <th className="px-5 py-4 text-start">{f.text('الحالة', 'Status')}</th>
             <th className="px-5 py-4 text-start">{f.text('قيد الإثبات', 'Recognition journal')}</th>
-            <th className="px-5 py-4"><span className="sr-only">{f.text('الإجراءات', 'Actions')}</span></th>
+            <th aria-label={f.text('الإجراءات', 'Actions')} className="px-5 py-4" scope="col" />
           </tr></thead>
           <tbody className="divide-y divide-mis-border">{data.items.map((row) => <tr key={row.receiptId} className="hover:bg-slate-50">
             <td className="px-5 py-4 font-mono text-xs font-bold text-mis-primary">{row.referenceNumber}</td>

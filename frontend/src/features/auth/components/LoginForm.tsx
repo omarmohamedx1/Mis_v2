@@ -33,6 +33,7 @@ export function LoginForm() {
   const [errors, setErrors] = useState<LoginValidationErrors>({});
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showPasswordHelp, setShowPasswordHelp] = useState(false);
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -103,10 +104,17 @@ export function LoginForm() {
           name="rememberMe"
           onChange={(event) => setValues((current) => ({ ...current, rememberMe: event.target.checked }))}
         />
-        <a className="text-sm font-medium text-slate-500 transition hover:text-mis-primary" href="/login">
+        <button
+          aria-controls={showPasswordHelp ? 'login-password-help' : undefined}
+          aria-expanded={showPasswordHelp}
+          className="text-sm font-medium text-slate-500 transition hover:text-mis-primary"
+          onClick={() => setShowPasswordHelp((current) => !current)}
+          type="button"
+        >
           {t('forgotPassword')}
-        </a>
+        </button>
       </div>
+      {showPasswordHelp ? <p id="login-password-help" className="text-sm leading-6 text-slate-600" role="status">{t('forgotPasswordHelp')}</p> : null}
 
       <Button className="mt-1 !rounded-lg !bg-[#0a1e36] hover:!bg-[#071627]" isLoading={isSubmitting} size="lg" type="submit">
         {isSubmitting ? t('signingIn') : t('signIn')}

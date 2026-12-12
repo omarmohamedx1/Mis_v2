@@ -112,7 +112,7 @@ export function LegalClientsPage() {
                   <th className="px-4 py-3 text-start">{l.text('البنك', 'Bank Name')}</th>
                   <th className="px-4 py-3 text-start">{l.text('العنوان', 'Address')}</th>
                   <th className="px-4 py-3 text-start">{l.text('حالة العميل', 'Client Status')}</th>
-                  <th className="w-20 px-4 py-3"><span className="sr-only">{l.text('الإجراءات', 'Actions')}</span></th>
+                  <th aria-label={l.text('الإجراءات', 'Actions')} className="w-20 px-4 py-3" scope="col" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-mis-border">

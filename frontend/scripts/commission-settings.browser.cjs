@@ -91,7 +91,7 @@ const errors = [], passed = [], writes = [];
      const dialog = await nestedCheck(); await dialog.getByRole('button', { name: w.close, exact: true }).click();
     }
     await modal.getByRole('button', { name: w.history, exact: true }).first().click(); const historyDialog = await nestedCheck();
-    assert(await historyDialog.getByText('0.03125', { exact: true }).count());
+    await historyDialog.getByText('0.03125', { exact: true }).waitFor({ state: 'visible' });
     if (tab === 0) await page.screenshot({ path: `${out}/${language}-${width}x${height}-history.png` });
     await historyDialog.getByRole('button', { name: w.close, exact: true }).click();
     passed.push(`${language} ${width}x${height}: ${w.tabs[tab]}, scrolling, precision, actions, edit/history dialogs`);
