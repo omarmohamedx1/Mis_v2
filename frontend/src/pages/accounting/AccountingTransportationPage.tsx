@@ -1,10 +1,13 @@
 import { ActionMenu } from '../../components/common/ActionMenu';
+import { ConfirmDialog } from '../../components/common/ConfirmDialog';
+import { useAuth } from '../../context/AuthContext';
+import { isSystemAdmin } from '../../features/modules/moduleAccess';
 import { PageActions } from '../../components/common/PageActions';
 import { Modal } from '../../components/common/Modal';
 import { AccountingDeleteButton } from '../../features/accounting/AccountingDeleteButton';
 import { AccountingExportButton, cairoToday, useAccountingMoneyConfirm } from '../../features/accounting/bookUi';
 import { Car, Download, Pencil, Plus, Upload } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
 import { DateControl } from '../../components/forms/DateControl';
@@ -18,6 +21,11 @@ const blankForm = { employeeId: '', claimDate: cairoToday(), amount: 0, purpose:
 
 export function AccountingTransportationPage() {
   const a = useAccountingText();
+  const { user } = useAuth();
+  const canChangeReceipt = isSystemAdmin(user) || user?.permissions.some(code =>
+    ['accounting.access', 'accounting.transportation.manage', 'accounting.payroll.manage', 'accounting.commission.manage'].includes(code));
+  const [removeTarget, setRemoveTarget] = useState<AccountingTransportation>();
+  const request = useRef(0);
   const { confirmMoney, moneyDialog } = useAccountingMoneyConfirm();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -31,11 +39,16 @@ export function AccountingTransportationPage() {
   const [form, setForm] = useState(blankForm);
 
   const load = useCallback(async () => {
-    const page = await accountingService.transportation({ search, status, from: from || undefined, to: to || undefined });
-    setRows(page.items);
+    const id = ++request.current;
+    try {
+      const page = await accountingService.transportation({ search, status, from: from || undefined, to: to || undefined });
+      if (id === request.current) { setRows(page.items); setError(''); }
+    } catch (reason) {
+      if (id === request.current) { setRows([]); setError(getApiErrorMessage(reason, a.text('تعذر تحميل الانتقالات', 'Failed to load transportation'))); }
+    }
   }, [search, status, from, to]);
 
-  useEffect(() => { load().catch((reason) => setError(getApiErrorMessage(reason, a.text('تعذر تحميل الانتقالات', 'Failed to load transportation')))); }, [load]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => { accountingService.employees().then(setEmployees).catch(() => undefined); }, []);
 
   const openCreate = () => { setEditing('new'); setForm(blankForm); };
@@ -63,11 +76,25 @@ export function AccountingTransportationPage() {
   };
 
   const upload = async (id: string, file?: File | null) => {
-    if (!file) return;
+    if (!file || busy || !canChangeReceipt) return;
     setBusy(true); setError('');
     try { await accountingService.uploadTransportationAttachment(id, file); await load(); }
     catch (reason) { setError(getApiErrorMessage(reason, a.text('تعذر رفع المرفق', 'Upload failed'))); }
     finally { setBusy(false); }
+  };
+
+  const removeReceipt = async () => {
+    if (!removeTarget || busy || !canChangeReceipt) return;
+    setBusy(true);
+    setError('');
+    try {
+      await accountingService.deleteTransportationAttachment(removeTarget.id);
+      setRemoveTarget(undefined);
+      await load();
+    } catch (reason) {
+      setError(getApiErrorMessage(reason, a.text('تعذر حذف الإيصال', 'Could not remove receipt')));
+      setRemoveTarget(undefined);
+    } finally { setBusy(false); }
   };
 
   const download = async (row: AccountingTransportation) => {
@@ -79,6 +106,12 @@ export function AccountingTransportationPage() {
 
   return (
     <div className="space-y-5">{moneyDialog}
+      <ConfirmDialog open={!!removeTarget} isConfirming={busy} onConfirm={removeReceipt}
+        onCancel={() => { if (!busy) setRemoveTarget(undefined); }}
+        title={a.text('حذف الإيصال', 'Remove receipt')}
+        message={a.text('سيُحذف الإيصال فقط وستبقى المطالبة ومبلغها. هل تريد المتابعة؟', 'Remove only the receipt and keep the claim and its amount?')}
+        description={removeTarget && `${removeTarget.employeeName} · ${removeTarget.claimDate} · ${removeTarget.attachmentFileName}`}
+        confirmLabel={a.text('حذف الإيصال', 'Remove receipt')} />
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-mis-navy">{a.text('الانتقالات', 'Transportation')}</h1>
@@ -125,11 +158,18 @@ export function AccountingTransportationPage() {
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="text-slate-600">{row.attachmentFileName ?? '—'}</span>
                       {row.attachmentFileName ? <Button disabled={busy} fullWidth={false} leftIcon={<Download className="h-3.5 w-3.5" />} onClick={() => void download(row)} size="sm" variant="ghost">{a.text('تنزيل', 'Download')}</Button> : null}
-                      {['PENDING', 'APPROVED', 'PAID'].includes(row.status) ? (
+                      {canChangeReceipt && ['PENDING', 'APPROVED', 'PAID'].includes(row.status) ? (
+                        <>
                         <label className="inline-flex cursor-pointer items-center gap-1 font-bold text-mis-primary">
-                          <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => upload(row.id, event.target.files?.[0])} />
+                          <input type="file" disabled={busy} className="sr-only" accept=".pdf,.jpg,.jpeg,.png" onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = '';
+                            void upload(row.id, file);
+                          }} />
                           <Upload className="h-3.5 w-3.5" />{a.text('رفع', 'Upload')}
                         </label>
+                        {row.attachmentFileName && <Button disabled={busy} fullWidth={false} size="sm" variant="ghost" className="text-red-700" onClick={() => setRemoveTarget(row)}>{a.text('حذف الإيصال', 'Remove receipt')}</Button>}
+                        </>
                       ) : null}
                     </div>
                   </td>

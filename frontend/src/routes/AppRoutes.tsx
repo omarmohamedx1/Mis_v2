@@ -107,6 +107,8 @@ const DataEntryImportPage = lazy(() => import('../pages/data-entry/DataEntryImpo
 const DataEntryFilesPage = lazy(() => import('../pages/data-entry/DataEntryFilesPage').then((module) => ({ default: module.DataEntryFilesPage })));
 const DataEntryHistoryPage = lazy(() => import('../pages/data-entry/DataEntryHistoryPage').then((module) => ({ default: module.DataEntryHistoryPage })));
 const LegalDashboardPage = lazy(() => import('../pages/legal/LegalDashboardPage').then((module) => ({ default: module.LegalDashboardPage })));
+const LegalCasesPage = lazy(() => import('../pages/legal/LegalCasesPage').then((module) => ({ default: module.LegalCasesPage })));
+const LegalCaseDetailsPage = lazy(() => import('../pages/legal/LegalCaseDetailsPage').then((module) => ({ default: module.LegalCaseDetailsPage })));
 const LegalClientsPage = lazy(() => import('../pages/legal/LegalClientsPage').then((module) => ({ default: module.LegalClientsPage })));
 const LegalUploadClientsPage = lazy(() => import('../pages/legal/LegalUploadClientsPage').then((module) => ({ default: module.LegalUploadClientsPage })));
 const LegalClientFilesPage = lazy(() => import('../pages/legal/LegalClientFilesPage').then((module) => ({ default: module.LegalClientFilesPage })));
@@ -243,6 +245,8 @@ export function AppRoutes() {
         <Route path="/legal" element={<Navigate to="/legal/dashboard" replace />} />
         <Route path="/legal" element={<LegalRouteBoundary />}>
           <Route path="dashboard" element={<LegalDashboardPage />} />
+          <Route path="cases" element={<LegalCasesPage />} />
+          <Route path="cases/:id" element={<LegalCaseDetailsPage />} />
           <Route path="clients" element={<LegalClientsPage />} />
           <Route path="upload-clients" element={<LegalUploadClientsPage />} />
           <Route path="client-files" element={<LegalClientFilesPage />} />

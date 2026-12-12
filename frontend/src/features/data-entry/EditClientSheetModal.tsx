@@ -22,7 +22,10 @@ const reserved = new Set(['id', 'name', 'tell', 'tel', 'telephone', 'mobile', 'p
 
 export function EditClientSheetModal({ client, onClose, onSaved }: { client: ClientSheetValues; onClose: () => void; onSaved: () => void }) {
   const d = useDataEntryText();
-  const extras = Object.entries(client.fields ?? {}).filter(([key]) => !reserved.has(key.trim().toLowerCase()));
+  const entries = Object.entries(client.fields ?? {});
+  const dataKey = entries.find(([key]) => key.trim().toLowerCase() === 'data')?.[0];
+  const notesKey = entries.find(([key]) => key.trim().toLowerCase() === 'notes')?.[0];
+  const extras = entries.filter(([key]) => !reserved.has(key.trim().toLowerCase()) || (dataKey && key === notesKey));
   const [customerName, setCustomerName] = useState(client.customerName);
   const [nationalId, setNationalId] = useState(client.nationalId ?? '');
   const [phones, setPhones] = useState(client.phones ?? '');
@@ -35,9 +38,26 @@ export function EditClientSheetModal({ client, onClose, onSaved }: { client: Cli
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  function withNewDetail() {
+    const name = detailName.trim();
+    if (!name) {
+      setError(d.text('اكتب اسم التفصيلة الجديدة أولًا.', 'Enter a name for the new detail.'));
+      return;
+    }
+    const normalized = name.toLowerCase();
+    if (reserved.has(normalized) || Object.keys(fields).some(key => key.trim().toLowerCase() === normalized)) {
+      setError(d.text('العمود موجود بالفعل. عدّل قيمته في الحقل الموجود.', 'This column already exists. Edit its existing field.'));
+      return;
+    }
+    setError('');
+    return { ...fields, [name]: detailValue.trim() };
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (!customerName.trim() || saving) return;
+    const nextFields = detailName.trim() || detailValue.trim() ? withNewDetail() : fields;
+    if (!nextFields) return;
     setSaving(true);
     setError('');
     try {
@@ -48,7 +68,7 @@ export function EditClientSheetModal({ client, onClose, onSaved }: { client: Cli
         address: address.trim() || null,
         feedback: feedback.trim() || null,
         data: data.trim() || null,
-        fields,
+        fields: notesKey && !dataKey ? { ...nextFields, [notesKey]: data.trim() } : nextFields,
       });
       onSaved();
     } catch (reason) {
@@ -80,6 +100,7 @@ export function EditClientSheetModal({ client, onClose, onSaved }: { client: Cli
         <TextAreaInput containerClassName="sm:col-span-2" label={d.text('التليفونات كما في الملف', 'Phones as in the file')} rows={3} value={phones} onChange={(event) => setPhones(event.target.value)} />
         <TextAreaInput containerClassName="sm:col-span-2" label={d.text('العنوان', 'Address')} rows={2} value={address} onChange={(event) => setAddress(event.target.value)} />
         <TextAreaInput containerClassName="sm:col-span-2" label={d.text('فيدباك', 'Feedback')} rows={2} value={feedback} onChange={(event) => setFeedback(event.target.value)} />
+        <TextAreaInput containerClassName="sm:col-span-2" label={dataKey ?? notesKey ?? d.text('بيانات إضافية', 'Data')} rows={2} maxLength={2000} value={data} onChange={(event) => setData(event.target.value)} />
         {Object.entries(fields).map(([key, value]) => (
           <TextAreaInput
             containerClassName="sm:col-span-2"
@@ -101,9 +122,9 @@ export function EditClientSheetModal({ client, onClose, onSaved }: { client: Cli
               type="button"
               variant="outline"
               onClick={() => {
-                const name = detailName.trim();
-                if (!name) return;
-                setFields((current) => ({ ...current, [name]: detailValue.trim() }));
+                const next = withNewDetail();
+                if (!next) return;
+                setFields(next);
                 setDetailName('');
                 setDetailValue('');
               }}

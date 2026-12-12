@@ -21,6 +21,10 @@ const OUTCOME_ACTIONS = new Set(['JUDGMENT', 'SETTLEMENT', 'RETURN']);
 
 export function LegalCaseDetailsPage() {
   const { id = '' } = useParams();
+  return <LegalCaseFile key={id} id={id} />;
+}
+
+function LegalCaseFile({ id }: { id: string }) {
   const l = useLegalText();
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -52,7 +56,7 @@ export function LegalCaseDetailsPage() {
 
   async function saveFile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage) return;
+    if (!canManage || savingFile || savingAction) return;
     const form = new FormData(event.currentTarget);
     setSavingFile(true);
     setMessage('');
@@ -75,7 +79,7 @@ export function LegalCaseDetailsPage() {
 
   async function submitAction(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canManage) return;
+    if (!canManage || !inQueue || savingFile || savingAction) return;
     const form = new FormData(event.currentTarget);
     const payload = {
       actionType: String(form.get('actionType') || 'NOTE'),
@@ -173,7 +177,7 @@ export function LegalCaseDetailsPage() {
 
         <article className="rounded-2xl border border-mis-border bg-white p-5 shadow-sm">
           <h2 className="mb-4 text-lg font-bold text-mis-navy">{l.text('ملف المحكمة', 'Court file')}</h2>
-          <form className="grid gap-4 sm:grid-cols-2" key={data.updatedAt} onSubmit={(event) => void saveFile(event)}>
+          <form className="grid gap-4 sm:grid-cols-2" onSubmit={(event) => void saveFile(event)}>
             <TextInput defaultValue={data.courtName ?? ''} disabled={!canManage} label={l.text('المحكمة', 'Court')} name="courtName" maxLength={160} />
             <TextInput defaultValue={data.courtCaseNumber ?? ''} disabled={!canManage} label={l.text('رقم الدعوى', 'Court case number')} name="courtCaseNumber" maxLength={80} />
             <TextInput defaultValue={data.lawyerName ?? ''} disabled={!canManage} label={l.text('المحامي', 'Lawyer')} name="lawyerName" maxLength={160} />
@@ -181,7 +185,7 @@ export function LegalCaseDetailsPage() {
             <TextAreaInput containerClassName="sm:col-span-2" defaultValue={data.notes ?? ''} disabled={!canManage} label={l.text('ملاحظات الملف', 'File notes')} name="notes" maxLength={2000} />
             {canManage ? (
               <div className="sm:col-span-2">
-                <Button fullWidth={false} isLoading={savingFile} type="submit">{l.text('حفظ الملف', 'Save file')}</Button>
+                <Button fullWidth={false} disabled={savingAction} isLoading={savingFile} type="submit">{l.text('حفظ الملف', 'Save file')}</Button>
               </div>
             ) : null}
           </form>
@@ -228,7 +232,7 @@ export function LegalCaseDetailsPage() {
               <p className="text-xs leading-5 text-slate-500">
                 {l.text('الحكم يغلق الحالة، التسوية تسويها، والإعادة ترجعها للتحصيل نشطة.', 'Judgment closes the case, settlement marks it settled, and return sends it back to collections as active.')}
               </p>
-              <Button isLoading={savingAction} type="submit">{l.text('حفظ الإجراء', 'Save action')}</Button>
+              <Button disabled={savingFile} isLoading={savingAction} type="submit">{l.text('حفظ الإجراء', 'Save action')}</Button>
             </form>
           </article>
         ) : null}

@@ -15,6 +15,7 @@ import { TextAreaInput } from '../../components/forms/TextAreaInput';
 import { SelectInput } from '../../components/forms/SelectInput';
 import { TextInput } from '../../components/forms/TextInput';
 import { EditClientSheetModal } from '../../features/data-entry/EditClientSheetModal';
+import { canRemoveClient } from '../../features/data-entry/clientActions';
 import { useDataEntryText } from '../../features/data-entry/dataEntryUi';
 import { dataEntryService } from '../../features/data-entry/services/dataEntryService';
 import type { DataEntryClientListItem, DataEntryOrganization, DataEntryPortfolio } from '../../features/data-entry/types/dataEntry';
@@ -156,7 +157,7 @@ export function DataEntryClientsPage() {
                         <Button fullWidth={false} size="sm" type="button" variant="ghost" onClick={(event) => { event.stopPropagation(); navigate(`/data-entry/clients/${item.id}`); }}>
                           {d.text('فتح', 'Open')}
                         </Button>
-                        {!item.caseId && !item.caseNumber ? (
+                        {canRemoveClient(item) ? (
                           <Button className="text-red-600 hover:bg-red-50 hover:text-red-700" fullWidth={false} leftIcon={<Trash2 className="h-4 w-4" />} size="sm" type="button" variant="ghost" onClick={(event) => { event.stopPropagation(); setDeleteTarget(item); }}>
                             {d.text('حذف', 'Delete')}
                           </Button>

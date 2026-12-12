@@ -8,6 +8,8 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { PageHeader } from '../../components/common/PageHeader';
 import { useToast } from '../../components/common/Toast';
 import { useAuth } from '../../context/AuthContext';
+import { canRemoveClient } from '../../features/data-entry/clientActions';
+import { canAccessModule } from '../../features/modules/moduleAccess';
 import { DataEntryDocumentsPanel } from '../../features/data-entry/DataEntryDocumentsPanel';
 import { EditClientSheetModal } from '../../features/data-entry/EditClientSheetModal';
 import { useDataEntryText } from '../../features/data-entry/dataEntryUi';
@@ -36,12 +38,20 @@ function DetailSection({ title, rows }: { title: string; rows: [string, string][
 
 export function DataEntryClientDetailsPage() {
   const { id = '' } = useParams();
+  return <ClientDetails key={id} id={id} />;
+}
+
+function ClientDetails({ id }: { id: string }) {
   const d = useDataEntryText();
   const navigate = useNavigate();
   const { user } = useAuth();
   const toast = useToast();
   const [data, setData] = useState<DataEntryClientDetails>();
   const [documents, setDocuments] = useState<DataEntryDocument[]>([]);
+  const [documentError, setDocumentError] = useState(false);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
+  const [documentVersion, setDocumentVersion] = useState(0);
+  const [clientVersion, setClientVersion] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -52,13 +62,26 @@ export function DataEntryClientDetailsPage() {
   useEffect(() => {
     if (!id) return;
     setError(false);
-    Promise.all([dataEntryService.client(id), dataEntryService.clientDocuments(id).catch(() => [] as DataEntryDocument[])])
-      .then(([client, files]) => { setData(client); setDocuments(files); })
-      .catch(() => setError(true));
-  }, [id]);
+    let active = true;
+    dataEntryService.client(id).then(client => { if (active) setData(client); })
+      .catch(() => { if (active) setError(true); });
+    return () => { active = false; };
+  }, [id, clientVersion]);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+    setDocumentsLoading(true);
+    setDocumentError(false);
+    dataEntryService.clientDocuments(id)
+      .then(files => { if (active) setDocuments(files); })
+      .catch(() => { if (active) setDocumentError(true); })
+      .finally(() => { if (active) setDocumentsLoading(false); });
+    return () => { active = false; };
+  }, [id, documentVersion]);
 
   if (error) {
-    return <ErrorState title={d.text('تعذر تحميل بيانات العميل', 'Could not load client details')} onRetry={() => location.reload()} />;
+    return <ErrorState title={d.text('تعذر تحميل بيانات العميل', 'Could not load client details')} onRetry={() => setClientVersion(v => v + 1)} />;
   }
   if (!data) {
     return <div className="grid min-h-[440px] place-items-center"><LoadingSpinner /></div>;
@@ -98,7 +121,10 @@ export function DataEntryClientDetailsPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Button fullWidth={false} leftIcon={<Pencil className="h-4 w-4" />} variant="outline" onClick={() => setEditing(true)}>{d.text('تعديل', 'Edit')}</Button>
-            <Button fullWidth={false} leftIcon={<Trash2 className="h-4 w-4" />} variant="danger" onClick={() => setDeleteOpen(true)}>{d.text('حذف العميل', 'Delete client')}</Button>
+            {data.caseId && user && canAccessModule(user, 'collections') && (
+              <Link className="inline-flex items-center rounded-xl border border-mis-control px-4 text-sm font-semibold text-mis-primary" to={`/collections/cases/${data.caseId}`}>{d.text('فتح حالة التحصيل', 'Open collection case')}</Link>
+            )}
+            {canRemoveClient(data) && <Button fullWidth={false} leftIcon={<Trash2 className="h-4 w-4" />} variant="danger" onClick={() => setDeleteOpen(true)}>{d.text('حذف العميل', 'Delete client')}</Button>}
           </div>
         }
       />
@@ -120,6 +146,9 @@ export function DataEntryClientDetailsPage() {
             [d.text('الاسم', 'Name'), displayName],
             [d.text('العنوان', 'Address'), column('All Address', 'Address') || data.address || '—'],
             [d.text('فيدباك', 'Feedback'), column('FEEDBACK', 'Feedback') || data.feedback || '—'],
+            [d.text('بيانات إضافية', 'Data'), column('Data') || (!column('Notes') && data.notes) || '—'],
+            [d.text('ملاحظات', 'Notes'), column('Notes') || '—'],
+            [d.text('رقم حالة التحصيل', 'Collection case number'), data.caseNumber || '—'],
           ]}
         />
         <NationalIdSection arabic={d.ar} id={column('ID', 'National ID') || data.nationalId} text={d.text} />
@@ -129,7 +158,9 @@ export function DataEntryClientDetailsPage() {
             rows={extraFields.map(([label, value]) => [label, value])}
           />
         ) : null}
-        <DataEntryDocumentsPanel
+        {documentsLoading ? <LoadingSpinner /> : documentError ? (
+          <ErrorState compact title={d.text('تعذر تحميل مرفقات العميل', 'Could not load client documents')} onRetry={() => setDocumentVersion(v => v + 1)} />
+        ) : <DataEntryDocumentsPanel
           canUpload={canUpload}
           documents={documents}
           canDownload
@@ -150,7 +181,7 @@ export function DataEntryClientDetailsPage() {
               setUploading(false);
             }
           } : undefined}
-        />
+        />}
       </div>
       <ConfirmDialog
         confirmLabel={d.text('حذف', 'Delete')}
@@ -187,7 +218,7 @@ export function DataEntryClientDetailsPage() {
           onClose={() => setEditing(false)}
           onSaved={() => {
             setEditing(false);
-            dataEntryService.client(id).then(setData).catch(() => setError(true));
+            setClientVersion(v => v + 1);
             toast.success(d.text('تم حفظ التعديل.', 'Changes saved.'));
           }}
         />

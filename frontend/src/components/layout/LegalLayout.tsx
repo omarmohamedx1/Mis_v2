@@ -1,4 +1,4 @@
-import { FileUp, FolderOpen, LayoutDashboard, UsersRound } from 'lucide-react';
+import { FileUp, FolderOpen, LayoutDashboard, Scale, UsersRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useLocalization } from '../../context/LocalizationContext';
@@ -6,6 +6,7 @@ import { ModuleLayoutShell, type ModuleNavigationItem } from './ModuleLayoutShel
 
 const links = [
   ['/legal/dashboard', 'لوحة التحكم', 'Dashboard', LayoutDashboard],
+  ['/legal/cases', 'القضايا القانونية', 'Legal cases', Scale],
   ['/legal/clients', 'العملاء', 'Clients', UsersRound],
   ['/legal/upload-clients', 'رفع العملاء', 'Upload Clients', FileUp],
   ['/legal/client-files', 'ملفات العملاء', 'Client Files', FolderOpen],
