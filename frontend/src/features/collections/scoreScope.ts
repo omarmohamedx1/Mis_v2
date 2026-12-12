@@ -1,7 +1,6 @@
-import { normalizePrimary, type PrimaryClassification } from './organizationClassification';
-
-// GENERAL addresses an existing unclassified portfolio; it does not assign a classification.
-export type ScoreClassification = PrimaryClassification | 'GENERAL';
+// GENERAL addresses an existing unclassified portfolio; other values are persisted classifications.
+export type ScoreClassification = string;
 export function normalizeScoreClassification(value: string): ScoreClassification | null {
-  return value.toUpperCase() === 'GENERAL' ? 'GENERAL' : normalizePrimary(value);
+  const normalized = value.trim().replace(/[^a-z0-9]/gi, '').toUpperCase();
+  return normalized || null;
 }

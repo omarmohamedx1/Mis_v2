@@ -70,6 +70,59 @@ public sealed class CollectionScoreServiceTests
     }
 
     [Fact]
+    public async Task Newly_persisted_classifications_are_discovered_by_the_shared_score_routes()
+    {
+        await using var f = new Fixture();
+        var portfolio = f.Portfolio(f.Bank.Id, "ACT");
+        f.Db.Entry(portfolio).Property(item => item.PrimaryClassification).CurrentValue = "CARD";
+        f.Db.Entry(portfolio).Property(item => item.SubClassification).CurrentValue = "PREMIUM";
+        await f.Db.SaveChangesAsync();
+
+        var directory = await f.Service.GetPortfoliosAsync(f.Bank.Id, "CARD", default);
+        Assert.Contains(directory, item => item.Id == portfolio.Id && item.SubClassification == "PREMIUM");
+
+        var dashboard = await f.Service.GetDashboardAsync(f.Bank.Id, "CARD", portfolio.Id, "2026-11", default);
+        Assert.Equal("CARD", dashboard.PortfolioType);
+        Assert.Equal(6, dashboard.Buckets.Count);
+        await Assert.ThrowsAsync<HrNotFoundException>(() =>
+            f.Service.GetDashboardAsync(f.Bank.Id, "ACT", portfolio.Id, "2026-11", default));
+    }
+
+    [Fact]
+    public async Task Ensure_subdivision_initializes_only_the_selected_scope_and_is_idempotent()
+    {
+        await using var f = new Fixture();
+        await f.Db.SaveChangesAsync();
+
+        var first = await f.Service.EnsureSubdivisionAsync(f.Bank.Id, "ACT", "VISA", default);
+        var repeated = await f.Service.EnsureSubdivisionAsync(f.Bank.Id, "ACT", "VISA", default);
+        var portfolios = await f.Service.GetAllPortfoliosAsync(f.Bank.Id, default);
+        var dashboard = await f.Service.GetDashboardAsync(f.Bank.Id, "ACT", first.Id, "2026-11", default);
+
+        Assert.Equal(first.Id, repeated.Id);
+        Assert.Equal("ACT", first.PrimaryClassification);
+        Assert.Equal("VISA", first.SubClassification);
+        Assert.Contains(portfolios, item => item.Id == f.Main.Id && item.SubClassification == "LOAN");
+        Assert.Single(portfolios, item => item.SubClassification == "VISA");
+        Assert.Equal(6, dashboard.Buckets.Count);
+        Assert.Single(await f.Db.CollectionAuditLogs.Where(item => item.Action == "ScorePortfolioInitialized").ToArrayAsync());
+        Assert.Equal("LOAN", f.Main.SubClassification);
+    }
+
+    [Fact]
+    public async Task Ensure_subdivision_rejects_invalid_pairs_and_out_of_scope_users()
+    {
+        await using var f = new Fixture();
+        await f.Db.SaveChangesAsync();
+        var denied = new CollectionScoreService(f.Db, new Principal(f.Actor, false), f.Files);
+
+        await Assert.ThrowsAsync<HrValidationException>(() =>
+            f.Service.EnsureSubdivisionAsync(f.Bank.Id, "ACT", "CORP", default));
+        await Assert.ThrowsAsync<HrNotFoundException>(() =>
+            denied.EnsureSubdivisionAsync(f.Bank.Id, "ACT", "VISA", default));
+    }
+
+    [Fact]
     public async Task Source_binding_does_not_approve_reference_targets_and_editability_does_not_depend_on_available_data()
     {
         await using var f = new Fixture();

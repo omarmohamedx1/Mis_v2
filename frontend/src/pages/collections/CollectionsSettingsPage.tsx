@@ -1,8 +1,8 @@
 import { ActionMenu } from '../../components/common/ActionMenu';
 import { ProfessionalSelect } from '../../components/forms/ProfessionalSelect';
 import { formatCurrencyAmount } from '../../utils/formatMoney';
-import { Car, CreditCard, ImageUp, Landmark, Layers3, Pencil, Plus, Search, ShieldCheck, Timer, Trash2, WalletCards } from 'lucide-react';
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { ImageUp, Landmark, Layers3, Pencil, Plus, Search, ShieldCheck, Timer, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/common/Button';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
@@ -20,30 +20,18 @@ import { TextInput } from '../../components/forms/TextInput';
 import { BankLogo } from '../../features/collections/components/BankLogo';
 import { OrgTypeBadge } from '../../features/collections/components/CollectionsUi';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
-import { DESK_SLOTS, deskHintKey, deskLabelKey, displayPrimary, organizationWorkspaceBase, type OrganizationClassification, type OrganizationKind, type SubClassification } from '../../features/collections/organizationClassification';
+import { PRIMARY_OPTIONS, deskLabelKey, displayPrimary, organizationWorkspaceBase, parseClassification, secondaryOptions, type OrganizationKind } from '../../features/collections/organizationClassification';
 import { collectionsService } from '../../features/collections/services/collectionsService';
 import type { BucketConfiguration, ClientConfiguration, CollectionsConfiguration, PortfolioConfiguration, SaveBucketConfiguration, SaveClientConfiguration, SavePortfolioConfiguration } from '../../features/collections/types/collections';
 import { getApiErrorMessage } from '../../services/apiClient';
 
 type SettingsTab = 'identity' | 'portfolios' | 'buckets';
-type Editor = { type: 'client'; item?: ClientConfiguration } | { type: 'portfolio'; item?: PortfolioConfiguration } | { type: 'bucket'; item?: BucketConfiguration };
+type Editor = { type: 'client'; item?: ClientConfiguration } | { type: 'portfolio'; item?: PortfolioConfiguration; organizationId?: string } | { type: 'bucket'; item?: BucketConfiguration };
 type Removal = { type: 'client' | 'portfolio' | 'bucket'; id: string; name: string };
 type StatusFilter = 'all' | 'active' | 'inactive';
 
-const deskIcons: Record<SubClassification, ComponentType<{ className?: string }>> = {
-  LOAN: Landmark,
-  VISA: CreditCard,
-  AUTO: Car,
-  ACT: WalletCards,
-  WO: Layers3,
-};
-
 function organizationKind(type: string): OrganizationKind {
   return type === 'CONSUMER_FINANCE' ? 'installment' : 'bank';
-}
-
-function findDesk(portfolios: PortfolioConfiguration[], organizationId: string, slot: OrganizationClassification) {
-  return portfolios.find((item) => item.organizationId === organizationId && item.primaryClassification === slot.primary && item.subClassification === slot.secondary);
 }
 
 const organizationTypes = ['BANK', 'CONSUMER_FINANCE', 'FINANCIAL_INSTITUTION', 'OTHER'] as const;
@@ -84,7 +72,6 @@ export function CollectionsSettingsPage() {
   const [deleting, setDeleting] = useState(false);
   const [logoBusy, setLogoBusy] = useState<string>();
   const [logoRevision, setLogoRevision] = useState(0);
-  const [enablingDesk, setEnablingDesk] = useState<string>();
 
   const load = async () => {
     setLoading(true);
@@ -170,40 +157,23 @@ export function CollectionsSettingsPage() {
     }
   };
 
-  const addLabel = tab === 'identity' ? ct('addClient') : ct('addBucket');
+  const addLabel = tab === 'identity' ? ct('addClient') : tab === 'portfolios' ? ct('addPortfolio') : ct('addBucket');
   const onAdd = () => {
-    if (tab === 'portfolios') return;
     if (tab !== 'identity' && data.clients.length === 0) {
       toast.warning(ct('addFirstClient'));
       setSearchParams({}, { replace: true });
       setEditor({ type: 'client' });
       return;
     }
-    setEditor({ type: tab === 'identity' ? 'client' : 'bucket' });
+    setEditor(tab === 'identity' ? { type: 'client' } : tab === 'portfolios' ? { type: 'portfolio' } : { type: 'bucket' });
   };
 
-  const enableDesk = async (client: ClientConfiguration, slot: OrganizationClassification) => {
-    const key = `${client.id}:${slot.primary}:${slot.secondary}`;
-    setEnablingDesk(key);
-    try {
-      await collectionsService.ensureDesk(client.id, slot.primary, slot.secondary);
-      setData(await collectionsService.configuration());
-      toast.success(ct('deskEnabled'));
-    } catch (requestError) {
-      toast.error(getApiErrorMessage(requestError, ct('saveError')));
-    } finally {
-      setEnablingDesk(undefined);
-    }
-  };
-
-  const classifiedPortfolios = data.portfolios.filter((item) => item.primaryClassification && item.subClassification);
-  const legacyPortfolios = data.portfolios.filter((item) => !item.primaryClassification || !item.subClassification);
   const filteredEmpty = search || statusFilter !== 'all';
 
   return (
     <div>
       <PageHeader
-        actions={tab === 'portfolios' ? undefined : <Button fullWidth={false} leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={onAdd} size="md">{addLabel}</Button>}
+        actions={<Button fullWidth={false} leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={onAdd} size="md">{addLabel}</Button>}
         description={ct('settingsSubtitle')}
         eyebrow={ct('collections')}
         title={ct('settings')}
@@ -214,7 +184,7 @@ export function CollectionsSettingsPage() {
           ariaLabel={ct('settings')}
           items={[
             { id: 'identity', label: ct('settingsIdentityTab'), badge: data.clients.length || undefined, icon: <Landmark className="h-4 w-4" aria-hidden="true" /> },
-            { id: 'portfolios', label: ct('settingsPortfoliosTab'), badge: classifiedPortfolios.length || undefined, icon: <Layers3 className="h-4 w-4" aria-hidden="true" /> },
+            { id: 'portfolios', label: ct('settingsPortfoliosTab'), badge: data.portfolios.length || undefined, icon: <Layers3 className="h-4 w-4" aria-hidden="true" /> },
             { id: 'buckets', label: ct('settingsBucketsTab'), badge: data.buckets.length || undefined, icon: <Timer className="h-4 w-4" aria-hidden="true" /> },
           ]}
           onChange={setTab}
@@ -280,7 +250,7 @@ export function CollectionsSettingsPage() {
           )
         ) : tab === 'portfolios' ? (
           clients.length === 0 ? (
-            <EmptyState action={<Button fullWidth={false} leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => { setSearchParams({}, { replace: true }); setEditor({ type: 'client' }); }} size="md">{ct('addClient')}</Button>} description={filteredEmpty ? undefined : ct('addFirstPortfolio')} icon={<Layers3 className="h-6 w-6" aria-hidden="true" />} title={ct('noPortfoliosFound')} />
+            <EmptyState action={data.clients.length === 0 ? <Button fullWidth={false} leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => { setSearchParams({}, { replace: true }); setEditor({ type: 'client' }); }} size="md">{ct('addClient')}</Button> : undefined} description={filteredEmpty ? undefined : ct('addFirstPortfolio')} icon={<Layers3 className="h-6 w-6" aria-hidden="true" />} title={ct('noPortfoliosFound')} />
           ) : (
             <div className="space-y-8 p-4 sm:p-5">
               <p className="text-sm leading-6 text-slate-500">{ct('desksHelp')}</p>
@@ -295,62 +265,49 @@ export function CollectionsSettingsPage() {
                         <p className="text-xs font-semibold text-mis-muted" data-bidi="ltr">{client.code}</p>
                       </div>
                       <OrgTypeBadge type={client.organizationType} />
+                      <Button fullWidth={false} leftIcon={<Plus className="h-4 w-4" aria-hidden="true" />} onClick={() => setEditor({ type: 'portfolio', organizationId: client.id })} size="sm" variant="outline">{ct('addPortfolio')}</Button>
                     </header>
-                    <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
-                      {DESK_SLOTS.map((slot) => {
-                        const desk = findDesk(data.portfolios, client.id, slot);
-                        const Icon = deskIcons[slot.secondary];
-                        const key = `${client.id}:${slot.primary}:${slot.secondary}`;
-                        const code = `${displayPrimary(slot.primary)} · ${displayPrimary(slot.secondary)}`;
-                        return (
-                          <article className={`flex flex-col rounded-2xl border p-4 ${desk ? 'border-mis-border bg-white' : 'border-dashed border-slate-200 bg-slate-50/70'}`} key={key}>
-                            <div className="flex items-start gap-3">
-                              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-mis-pale text-mis-primary"><Icon className="h-5 w-5" aria-hidden="true" /></span>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-[11px] font-bold uppercase tracking-wide text-mis-primary" data-bidi="ltr">{code}</p>
-                                <h3 className="font-bold text-mis-navy">{ct(deskLabelKey(slot.primary))} · {ct(deskLabelKey(slot.secondary))}</h3>
-                                <p className="mt-1 text-xs leading-5 text-slate-500">{ct(deskHintKey(slot.primary, slot.secondary))}</p>
+                    {data.portfolios.filter((item) => item.organizationId === client.id).length === 0 ? (
+                      <p className="px-4 py-5 text-sm text-slate-500">{ct('noConfiguredPortfolios')}</p>
+                    ) : (
+                      <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">
+                        {data.portfolios.filter((item) => item.organizationId === client.id).map((item) => {
+                          const classification = parseClassification(item.primaryClassification, item.subClassification);
+                          const displayName = language === 'ar' ? item.nameArabic : item.nameEnglish;
+                          const classificationName = item.primaryClassification && item.subClassification
+                            ? `${ct(deskLabelKey(item.primaryClassification))} · ${ct(deskLabelKey(item.subClassification))}`
+                            : ct('unclassified');
+                          const scoreType = item.primaryClassification?.toLowerCase() ?? 'general';
+                          return (
+                            <article className="flex min-w-0 flex-col rounded-2xl border border-mis-border bg-white p-4" key={item.id}>
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-bold uppercase tracking-wide text-mis-primary" data-bidi="ltr">
+                                  {item.primaryClassification ? displayPrimary(item.primaryClassification) : item.code}
+                                  {item.subClassification ? ` · ${displayPrimary(item.subClassification)}` : ''}
+                                </p>
+                                <h3 className="mt-1 break-words font-bold text-mis-navy">{classificationName}</h3>
+                                <p className="mt-1 break-words text-sm text-slate-600">{displayName}</p>
+                                <p className="mt-1 text-xs text-mis-muted" data-bidi="ltr">{item.code}</p>
                               </div>
-                            </div>
-                            {desk ? (
                               <dl className="mt-3 space-y-1 text-xs text-slate-600">
-                                <div className="flex justify-between gap-2"><dt>{ct('casesOnDesk')}</dt><dd className="tabular-nums">{desk.caseCount ?? 0}</dd></div>
-                                <div className="flex justify-between gap-2"><dt>{ct('target')}</dt><dd className="tabular-nums">{desk.targetAmount != null ? `${new Intl.NumberFormat(language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-EG').format(desk.targetAmount)} ${desk.currencyCode}` : desk.currencyCode}</dd></div>
-                                <div className="flex justify-between gap-2"><dt>{ct('ptpPolicy')}</dt><dd>{ptpLabel(desk.ptpGraceDays, desk.ptpToleranceAmount)}</dd></div>
+                                <div className="flex justify-between gap-2"><dt>{ct('casesOnDesk')}</dt><dd className="tabular-nums">{item.caseCount ?? 0}</dd></div>
+                                <div className="flex justify-between gap-2"><dt>{ct('target')}</dt><dd className="tabular-nums">{item.targetAmount != null ? `${new Intl.NumberFormat(language === 'ar' ? 'ar-EG-u-nu-latn' : 'en-EG').format(item.targetAmount)} ${item.currencyCode}` : item.currencyCode}</dd></div>
+                                <div className="flex justify-between gap-2"><dt>{ct('ptpPolicy')}</dt><dd>{ptpLabel(item.ptpGraceDays, item.ptpToleranceAmount)}</dd></div>
                               </dl>
-                            ) : null}
-                            <div className="mt-4 flex flex-wrap items-center gap-2">
-                              <StatusBadge dot tone={desk?.isActive ? 'success' : 'neutral'}>{desk ? ct(desk.isActive ? 'deskReady' : 'inactive') : ct('deskNotReady')}</StatusBadge>
-                              {desk ? (
-                                <>
-                                  <Button fullWidth={false} leftIcon={<Pencil className="h-4 w-4" aria-hidden="true" />} onClick={() => setEditor({ type: 'portfolio', item: desk })} size="sm" variant="ghost">{ct('edit')}</Button>
-                                  <Link className="inline-flex min-h-9 items-center rounded-xl px-3 text-sm font-semibold text-mis-primary hover:bg-mis-pale" to={organizationWorkspaceBase(organizationKind(client.organizationType), client.id, slot)}>{ct('openThisDesk')}</Link>
-                                </>
-                              ) : (
-                                <Button fullWidth={false} isLoading={enablingDesk === key} onClick={() => void enableDesk(client, slot)} size="sm">{ct('enableDesk')}</Button>
-                              )}
-                            </div>
-                          </article>
-                        );
-                      })}
-                    </div>
-                    {legacyPortfolios.some((item) => item.organizationId === client.id) ? (
-                      <div className="border-t border-amber-200 bg-amber-50/60 px-4 py-4 sm:px-5">
-                        <p className="text-sm font-bold text-amber-900">{ct('legacyUnclassified')}</p>
-                        <p className="mt-1 text-xs text-amber-800">{ct('legacyUnclassifiedHelp')}</p>
-                        <ul className="mt-3 space-y-2">
-                          {legacyPortfolios.filter((item) => item.organizationId === client.id).map((item) => (
-                            <li className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3 py-2 text-sm" key={item.id}>
-                              <span className="font-semibold text-mis-navy">{language === 'ar' ? item.nameArabic : item.nameEnglish} <span className="text-xs text-mis-muted" data-bidi="ltr">{item.code}</span></span>
-                              <div className="flex gap-1">
+                              <div className="mt-4 flex flex-wrap items-center gap-2">
+                                <StatusBadge dot tone={item.isActive ? 'success' : 'neutral'}>{ct(item.isActive ? 'active' : 'inactive')}</StatusBadge>
                                 <Button fullWidth={false} leftIcon={<Pencil className="h-4 w-4" aria-hidden="true" />} onClick={() => setEditor({ type: 'portfolio', item })} size="sm" variant="ghost">{ct('edit')}</Button>
-                                <Button className="text-red-600 hover:bg-red-50 hover:text-red-700" fullWidth={false} leftIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />} onClick={() => setRemoval({ type: 'portfolio', id: item.id, name: language === 'ar' ? item.nameArabic : item.nameEnglish })} size="sm" variant="ghost">{ct('delete')}</Button>
+                                {classification ? <Link className="inline-flex min-h-9 items-center rounded-xl px-3 text-sm font-semibold text-mis-primary hover:bg-mis-pale" to={organizationWorkspaceBase(organizationKind(client.organizationType), client.id, classification)}>{ct('openThisDesk')}</Link> : null}
+                                <Link className="inline-flex min-h-9 items-center rounded-xl px-3 text-sm font-semibold text-mis-primary hover:bg-mis-pale" to={`/collections/score/${client.id}/${scoreType}/portfolios/${item.id}`}>{ct('scoreOpenPortfolio')}</Link>
+                                {!item.primaryClassification || !item.subClassification ? (
+                                  <Button className="text-red-600 hover:bg-red-50 hover:text-red-700" fullWidth={false} leftIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />} onClick={() => setRemoval({ type: 'portfolio', id: item.id, name: displayName })} size="sm" variant="ghost">{ct('delete')}</Button>
+                                ) : null}
                               </div>
-                            </li>
-                          ))}
-                        </ul>
+                            </article>
+                          );
+                        })}
                       </div>
-                    ) : null}
+                    )}
                   </section>
                 );
               })}
@@ -451,12 +408,12 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
   const [organizationType, setOrganizationType] = useState(editor.type === 'client' ? editor.item?.organizationType ?? 'BANK' : 'BANK');
   const [contactEmail, setContactEmail] = useState(editor.type === 'client' ? editor.item?.contactEmail ?? '' : '');
   const [contactPhone, setContactPhone] = useState(editor.type === 'client' ? editor.item?.contactPhone ?? '' : '');
-  const [organizationId, setOrganizationId] = useState(editor.type !== 'client' ? editor.item?.organizationId ?? '' : '');
+  const [organizationId, setOrganizationId] = useState(editor.type !== 'client' ? editor.item?.organizationId ?? (editor.type === 'portfolio' ? editor.organizationId : '') ?? '' : '');
   const [portfolioId, setPortfolioId] = useState(editor.type === 'bucket' ? editor.item?.portfolioId ?? '' : '');
   const [currencyCode, setCurrencyCode] = useState(editor.type === 'portfolio' ? editor.item?.currencyCode ?? 'EGP' : 'EGP');
   const [targetAmount, setTargetAmount] = useState(editor.type === 'portfolio' && editor.item?.targetAmount != null ? String(editor.item.targetAmount) : '');
-  const [primaryClassification] = useState(editor.type === 'portfolio' ? editor.item?.primaryClassification ?? '' : '');
-  const [subClassification] = useState(editor.type === 'portfolio' ? editor.item?.subClassification ?? '' : '');
+  const [primaryClassification, setPrimaryClassification] = useState(editor.type === 'portfolio' ? editor.item?.primaryClassification ?? '' : '');
+  const [subClassification, setSubClassification] = useState(editor.type === 'portfolio' ? editor.item?.subClassification ?? '' : '');
   const [ptpGraceDays, setPtpGraceDays] = useState(editor.type !== 'bucket' && editor.item && 'ptpGraceDays' in editor.item && editor.item.ptpGraceDays != null ? String(editor.item.ptpGraceDays) : '');
   const [ptpToleranceAmount, setPtpToleranceAmount] = useState(editor.type !== 'bucket' && editor.item && 'ptpToleranceAmount' in editor.item && editor.item.ptpToleranceAmount != null ? String(editor.item.ptpToleranceAmount) : '');
   const [minimumDays, setMinimumDays] = useState(editor.type === 'bucket' ? String(editor.item?.minimumDays ?? '') : '');
@@ -464,6 +421,9 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
   const [sortOrder, setSortOrder] = useState(editor.type === 'bucket' ? String(editor.item?.sortOrder ?? 0) : '0');
   const formId = 'collections-settings-form';
   const locked = Boolean(editor.item);
+  const isPortfolioCreation = editor.type === 'portfolio' && !editor.item;
+  const selectedPrimary = PRIMARY_OPTIONS.find((item) => item === primaryClassification);
+  const selectedSubClassifications = selectedPrimary ? secondaryOptions(selectedPrimary) : [];
 
   const title = editor.type === 'client' ? (editor.item ? ct('editClient') : ct('addClient')) : editor.type === 'portfolio' ? (editor.item ? ct('editPortfolio') : ct('addPortfolio')) : (editor.item ? ct('editBucket') : ct('addBucket'));
 
@@ -484,21 +444,28 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
         await collectionsService.saveClient(editor.item?.id, request);
         await onSaved(ct('clientCreated'));
       } else if (editor.type === 'portfolio') {
-        if (!editor.item?.id && (!primaryClassification || !subClassification)) {
-          setError(ct('classificationRequired'));
-          setSaving(false);
-          return;
+        if (isPortfolioCreation) {
+          const primary = PRIMARY_OPTIONS.find((item) => item === primaryClassification);
+          const sub = primary ? secondaryOptions(primary).find((item) => item === subClassification) : undefined;
+          if (!organizationId || !primary || !sub) {
+            setError(ct('classificationRequired'));
+            setSaving(false);
+            return;
+          }
+          await collectionsService.ensureDesk(organizationId, primary, sub);
+          await onSaved(ct('portfolioCreated'));
+        } else {
+          const request: SavePortfolioConfiguration = {
+            organizationId, code, nameArabic, nameEnglish, currencyCode,
+            targetAmount: optionalNumber(targetAmount),
+            primaryClassification, subClassification,
+            ptpGraceDays: optionalNumber(ptpGraceDays),
+            ptpToleranceAmount: optionalNumber(ptpToleranceAmount),
+            isActive,
+          };
+          await collectionsService.savePortfolio(editor.item?.id, request);
+          await onSaved(ct('portfolioCreated'));
         }
-        const request: SavePortfolioConfiguration = {
-          organizationId, code, nameArabic, nameEnglish, currencyCode,
-          targetAmount: optionalNumber(targetAmount),
-          primaryClassification, subClassification,
-          ptpGraceDays: optionalNumber(ptpGraceDays),
-          ptpToleranceAmount: optionalNumber(ptpToleranceAmount),
-          isActive,
-        };
-        await collectionsService.savePortfolio(editor.item?.id, request);
-        await onSaved(ct('portfolioCreated'));
       } else {
         const request: SaveBucketConfiguration = {
           organizationId,
@@ -529,7 +496,7 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
       closeLabel={ct('cancel')}
       closeOnBackdrop={!saving}
       closeOnEscape={!saving}
-      description={editor.type === 'client' ? ct('identityHelp') : editor.type === 'portfolio' ? ct('deskLockedHint') : ct('addFirstBucket')}
+      description={editor.type === 'client' ? ct('identityHelp') : editor.type === 'portfolio' ? (isPortfolioCreation ? ct('portfolioCreateHelp') : ct('deskLockedHint')) : ct('addFirstBucket')}
       footer={(
         <>
           <Button disabled={saving} fullWidth={false} onClick={onClose} size="md" type="button" variant="outline">{ct('cancel')}</Button>
@@ -563,10 +530,29 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
         ) : null}
 
         {editor.type !== 'client' ? (
-          <SelectInput disabled={locked} label={ct('selectClient')} name="organizationId" onChange={(event) => { setOrganizationId(event.target.value); setPortfolioId(''); }} required value={organizationId}>
+          <SelectInput disabled={locked} label={ct('selectClient')} name="organizationId" onChange={(event) => { setOrganizationId(event.target.value); setPortfolioId(''); setPrimaryClassification(''); setSubClassification(''); }} required value={organizationId}>
             <option value="">—</option>
             {data.clients.map((item) => <option key={item.id} value={item.id}>{language === 'ar' ? item.nameArabic : item.nameEnglish} ({item.code})</option>)}
           </SelectInput>
+        ) : null}
+
+        {isPortfolioCreation ? (
+          <>
+            <SelectInput label={ct('collectionDesk')} name="primaryClassification" onChange={(event) => { setPrimaryClassification(event.target.value); setSubClassification(''); }} required value={primaryClassification}>
+              <option value="">—</option>
+              {PRIMARY_OPTIONS.map((item) => <option key={item} value={item}>{displayPrimary(item)} · {ct(deskLabelKey(item))}</option>)}
+            </SelectInput>
+            <SelectInput disabled={!selectedPrimary} label={ct('collectionProduct')} name="subClassification" onChange={(event) => setSubClassification(event.target.value)} required value={subClassification}>
+              <option value="">—</option>
+              {selectedSubClassifications.map((item) => {
+                const exists = data.portfolios.some((portfolio) =>
+                  portfolio.organizationId === organizationId
+                  && portfolio.primaryClassification === selectedPrimary
+                  && portfolio.subClassification === item);
+                return <option disabled={exists} key={item} value={item}>{displayPrimary(item)} · {ct(deskLabelKey(item))}{exists ? ` · ${ct('deskReady')}` : ''}</option>;
+              })}
+            </SelectInput>
+          </>
         ) : null}
 
         {editor.type === 'bucket' ? (
@@ -576,9 +562,9 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
           </SelectInput>
         ) : null}
 
-        {editor.type !== 'portfolio' ? <TextInput disabled={locked} label={ct('code')} maxLength={40} name="code" onChange={(event) => setCode(event.target.value)} required value={code} /> : <TextInput disabled label={ct('code')} name="code" value={code} />}
-        <TextInput dir="rtl" label={ct('nameArabic')} maxLength={200} name="nameArabic" onChange={(event) => setNameArabic(event.target.value)} required value={nameArabic} />
-        <TextInput dir="ltr" label={ct('nameEnglish')} maxLength={200} name="nameEnglish" onChange={(event) => setNameEnglish(event.target.value)} required value={nameEnglish} />
+        {editor.type !== 'portfolio' ? <TextInput disabled={locked} label={ct('code')} maxLength={40} name="code" onChange={(event) => setCode(event.target.value)} required value={code} /> : !isPortfolioCreation ? <TextInput disabled label={ct('code')} name="code" value={code} /> : null}
+        {!isPortfolioCreation ? <TextInput dir="rtl" label={ct('nameArabic')} maxLength={200} name="nameArabic" onChange={(event) => setNameArabic(event.target.value)} required value={nameArabic} /> : null}
+        {!isPortfolioCreation ? <TextInput dir="ltr" label={ct('nameEnglish')} maxLength={200} name="nameEnglish" onChange={(event) => setNameEnglish(event.target.value)} required value={nameEnglish} /> : null}
 
         {editor.type === 'client' ? (
           <>
@@ -590,7 +576,7 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
           </>
         ) : null}
 
-        {editor.type === 'portfolio' ? (
+        {editor.type === 'portfolio' && !isPortfolioCreation ? (
           <>
             <div className="rounded-2xl border border-mis-border bg-mis-pale/40 px-4 py-3 sm:col-span-2">
               <p className="text-xs font-bold uppercase tracking-wide text-mis-primary" data-bidi="ltr">{displayPrimary(primaryClassification || '—')} · {displayPrimary(subClassification || '—')}</p>
@@ -609,7 +595,7 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
           </>
         ) : null}
 
-        {editor.type !== 'bucket' ? (
+        {editor.type !== 'bucket' && !isPortfolioCreation ? (
           <div className="grid gap-5 rounded-2xl border border-mis-border bg-slate-50/70 p-4 sm:col-span-2 sm:grid-cols-2">
             <div className="sm:col-span-2">
               <p className="text-sm font-bold text-mis-navy">{ct('ptpSection')}</p>
@@ -620,9 +606,9 @@ function SettingsEditor({ data, editor, language, logoRevision, onClose, onSaved
           </div>
         ) : null}
 
-        <div className="sm:col-span-2">
+        {!isPortfolioCreation ? <div className="sm:col-span-2">
           <Checkbox checked={isActive} label={ct('active')} name="isActive" onChange={(event) => setIsActive(event.target.checked)} />
-        </div>
+        </div> : null}
       </form>
     </Modal>
   );

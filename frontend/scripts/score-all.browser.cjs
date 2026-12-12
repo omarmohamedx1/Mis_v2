@@ -8,10 +8,16 @@ const api = process.env.MIS_SCORE_API || 'http://127.0.0.1:5196/api';
 const token = process.env.MIS_SCORE_TOKEN;
 const actor = process.env.MIS_SCORE_ACTOR;
 const scopes = JSON.parse(process.env.MIS_SCORE_SCOPES || '[]');
+const originalOrganizations = JSON.parse(process.env.MIS_SCORE_ORIGINAL_ORGANIZATIONS || '[]');
 const output = process.env.MIS_SCORE_OUT || '.runtime/score-all';
 const testChrome = process.env.MIS_TEST_CHROME
   || path.join(process.env.LOCALAPPDATA || '', 'Google', 'Chrome', 'Application', 'chrome.exe');
 const localOrigins = new Set([new URL(base).origin, new URL(api).origin]);
+const classifications = {
+  ACT: ['LOAN', 'VISA', 'AUTO'],
+  WO: ['LOAN', 'VISA', 'AUTO'],
+  CORP: ['ACT', 'WO'],
+};
 for (const url of [base, api]) assert(['127.0.0.1', 'localhost'].includes(new URL(url).hostname), 'Local hosts only');
 assert(token && actor && scopes.length > 0, 'Isolated Score test credentials and scopes are required');
 assert(fs.existsSync(testChrome), 'Local Chrome executable is unavailable');
@@ -58,12 +64,16 @@ async function choosePeriod(page, period) {
   await page.waitForFunction(value => document.querySelector('button[aria-label="Reporting period"]')?.getAttribute('data-tooltip') === value, period);
 }
 
-async function enableDeskThroughUi(page, slot) {
-  const card = page.locator('article').filter({ has: page.getByText(slot, { exact: true }) });
-  assert.equal(await card.count(), 1, `Expected one ${slot} desk card`);
-  const button = card.getByRole('button', { name: 'Enable desk', exact: true });
-  await button.click();
-  await button.waitFor({ state: 'detached' });
+async function addDeskThroughUi(page, organizationId, organizationCode, primary, sub) {
+  await page.getByRole('button', { name: 'Add portfolio', exact: true }).first().click();
+  await page.getByLabel('Select bank / company').click();
+  await page.getByRole('option', { name: new RegExp(organizationCode) }).click();
+  await page.getByLabel('Collection desk').click();
+  await page.getByRole('option', { name: new RegExp(primary) }).click();
+  await page.getByLabel('Product / segment').click();
+  await page.getByRole('option', { name: new RegExp(sub) }).click();
+  await page.getByRole('button', { name: 'Submit', exact: true }).click();
+  await page.getByText('Portfolio is ready. Existing classifications are reused without duplicates.', { exact: true }).waitFor();
 }
 
 async function editAndSave(page, bucket, values, successText) {
@@ -117,31 +127,140 @@ async function editAndSave(page, bucket, values, successText) {
     page.setDefaultTimeout(20000);
     page.on('pageerror', error => failures.push(error.message));
     page.on('response', response => {
-      if (response.url().startsWith(api)) responses.push({ method: response.request().method(), status: response.status() });
+      if (response.url().startsWith(api)) {
+        const entry = { method: response.request().method(), status: response.status(), url: response.url() };
+        responses.push(entry);
+        if (!response.ok()) void response.text().then(body => { entry.body = body; });
+      }
     });
+
+    await page.goto(`${base}/collections/score`);
+    await page.getByRole('heading', { name: 'Score', exact: true }).waitFor();
+    const listedOrganizations = await request('/collections/score/organizations');
+    let originalDashboardCount = 0;
+    let classificationDashboardCount = 0;
+    let idempotenceVerified = false;
+    for (const original of originalOrganizations) {
+      const organization = listedOrganizations.find(item => item.id === original.id && item.code === original.code);
+      assert(organization, `Original organization ${original.code} must be listed`);
+      await page.goto(`${base}/collections/score/${organization.id}`);
+      await page.locator('[data-score-classification]').first().waitFor();
+      const scorePrimaries = await page.locator('[data-score-classification]')
+        .evaluateAll(items => items.map(item => item.getAttribute('data-score-classification')));
+      assert.deepEqual([...scorePrimaries].sort(), Object.keys(classifications).sort(),
+        `${original.code} Score primary navigation`);
+
+      const sourceRoot = organization.organizationType === 'BANK'
+        ? '/banks'
+        : organization.organizationType === 'CONSUMER_FINANCE'
+          ? '/installment-companies'
+          : null;
+      if (sourceRoot) {
+        await page.goto(`${base}${sourceRoot}/${organization.id}`);
+        const sourcePrimaryLinks = page.locator(`a[href^="${sourceRoot}/${organization.id}/"]`);
+        await sourcePrimaryLinks.first().waitFor();
+        const sourcePrimaries = await sourcePrimaryLinks
+          .evaluateAll(items => items.map(item => item.getAttribute('href').split('/').pop().toUpperCase()));
+        assert.deepEqual([...sourcePrimaries].sort(), Object.keys(classifications).sort(),
+          `${original.code} module primary navigation`);
+      }
+
+      const portfolios = await request(`/collections/score/organizations/${organization.id}/portfolios`);
+      for (const portfolio of portfolios) {
+        const type = (portfolio.primaryClassification || 'GENERAL').toLowerCase();
+        await page.goto(`${base}/collections/score/${organization.id}/${type}/portfolios/${portfolio.id}`);
+        await page.getByRole('heading', { name: 'Score Dashboard', exact: true }).waitFor();
+        await page.waitForFunction(() => document.querySelectorAll('button[aria-controls^="BKT"]').length === 6);
+        assert.equal(await page.locator('button[aria-controls^="BKT"]').count(), 6,
+          `${original.code}/${portfolio.code} must render all six BKT sections`);
+        originalDashboardCount += 1;
+      }
+      for (const [primary, subdivisions] of Object.entries(classifications)) {
+        await page.goto(`${base}/collections/score/${organization.id}/${primary.toLowerCase()}`);
+        await page.locator('[data-score-subclassification]').first().waitFor();
+        const scoreSubdivisions = await page.locator('[data-score-subclassification]')
+          .evaluateAll(items => items.map(item => item.getAttribute('data-score-subclassification')));
+        assert.deepEqual([...scoreSubdivisions].sort(), [...subdivisions].sort(),
+          `${original.code}/${primary} Score subdivisions`);
+
+        if (sourceRoot) {
+          await page.goto(`${base}${sourceRoot}/${organization.id}/${primary.toLowerCase()}`);
+          const sourceSubdivisionLinks = page.locator(`a[href^="${sourceRoot}/${organization.id}/${primary.toLowerCase()}/"]`);
+          await sourceSubdivisionLinks.first().waitFor();
+          const sourceSubdivisions = await sourceSubdivisionLinks
+            .evaluateAll(items => items.map(item => item.getAttribute('href').split('/').pop().toUpperCase()));
+          assert.deepEqual([...sourceSubdivisions].sort(), [...subdivisions].sort(),
+            `${original.code}/${primary} module subdivisions`);
+        }
+
+        for (const subdivision of subdivisions) {
+          await page.goto(`${base}/collections/score/${organization.id}/${primary.toLowerCase()}`);
+          const existedBeforeNavigation = portfolios.some(portfolio =>
+            portfolio.primaryClassification === primary && portfolio.subClassification === subdivision);
+          await page.locator(`[data-score-subclassification="${subdivision}"]`).click();
+          try {
+            await page.waitForFunction(() => /\/portfolios\/[0-9a-f-]+$/i.test(location.pathname));
+          } catch (error) {
+            console.error(JSON.stringify({
+              organization: original.code,
+              primary,
+              subdivision,
+              currentUrl: page.url(),
+              pageText: await page.locator('body').innerText(),
+              recentResponses: responses.slice(-10),
+            }, null, 2));
+            throw error;
+          }
+          await page.getByRole('heading', { name: 'Score Dashboard', exact: true }).waitFor();
+          await page.waitForFunction(() => document.querySelectorAll('button[aria-controls^="BKT"]').length === 6);
+          const portfolioId = new URL(page.url()).pathname.split('/portfolios/').pop();
+          const dashboard = await request(
+            `/collections/score/organizations/${organization.id}/${primary}/portfolios/${portfolioId}?reportingPeriod=2026-11`,
+          );
+          assert.equal(dashboard.portfolio.primaryClassification, primary);
+          assert.equal(dashboard.portfolio.subClassification, subdivision);
+          assert.equal(dashboard.buckets.length, 6);
+          if (!idempotenceVerified && !existedBeforeNavigation) {
+            const repeated = await request(
+              `/collections/score/organizations/${organization.id}/${primary}/subdivisions/${subdivision}`,
+              'POST',
+            );
+            assert.equal(repeated.id, portfolioId, 'Repeated initialization must reuse the same portfolio');
+            idempotenceVerified = true;
+          }
+          classificationDashboardCount += 1;
+        }
+      }
+    }
+    assert(originalDashboardCount > 0, 'At least one original portfolio dashboard must be exercised');
+    passed.push(`All ${originalDashboardCount} original dashboards and ${classificationDashboardCount} valid subdivision dashboards render BKT1–BKT6`);
+    passed.push('Every bank and financing-company Score hierarchy matches its visible module navigation');
+    passed.push('Opening a missing subdivision initializes one portfolio safely and reuses it on repeat');
 
     await page.goto(`${base}/collections/score`);
     await page.getByRole('heading', { name: 'Score', exact: true }).waitFor();
     await page.getByRole('tab', { name: /Collection Companies/ }).click();
     await page.getByRole('searchbox', { name: 'Search organizations by name' }).fill('Score UI Test Company');
     await page.locator(`a[href="/collections/score/${createdOrganization.id}"]`).click();
-    await page.getByRole('heading', { name: 'No portfolios available', exact: true }).waitFor();
+    await page.locator(`[data-score-classification="ACT"]`).waitFor();
+    assert.equal(await page.locator('[data-score-classification]').count(), 3);
     assert.equal((await request(`/collections/score/organizations/${createdOrganization.id}/portfolios`)).length, 0);
-    passed.push('New financing company appears in Score; no portfolio is created during discovery');
+    passed.push('New financing company immediately shows all valid Score classifications without creating portfolios');
 
     await page.locator('a[href="/collections/settings"]').click();
-    await page.getByRole('tab', { name: /Desks/ }).click();
+    await page.getByRole('tab', { name: /Portfolios/ }).click();
     await page.waitForFunction(() => new URL(location.href).searchParams.get('tab') === 'portfolios');
-    await page.getByText('Each bank or company has eight fixed desks.').waitFor();
     await page.getByLabel('Search by name or code…').fill(newCode);
     await page.waitForFunction(code => {
       const organizations = [...document.querySelectorAll('section')]
         .filter(section => section.querySelector(':scope > header [data-bidi="ltr"]'));
       const matches = organizations.filter(section => section.querySelector(':scope > header [data-bidi="ltr"]')?.textContent?.trim() === code);
-      return organizations.length === 1 && matches.length === 1 && matches[0].querySelectorAll('article').length === 8;
+      return organizations.length === 1 && matches.length === 1 && matches[0].querySelectorAll('article').length === 0;
     }, newCode);
-    await enableDeskThroughUi(page, 'ACT · LOAN');
-    await enableDeskThroughUi(page, 'ACT · VISA');
+    assert.equal(await page.getByText('ACT · LOAN', { exact: true }).count(), 0,
+      'Unconfigured subdivisions must not be shown as existing portfolios');
+    await addDeskThroughUi(page, createdOrganization.id, newCode, 'ACT', 'LOAN');
+    await addDeskThroughUi(page, createdOrganization.id, newCode, 'ACT', 'VISA');
 
     let configuration = await request('/collections/configuration');
     let createdPortfolios = configuration.portfolios.filter(item => item.organizationId === createdOrganization.id);
@@ -162,7 +281,7 @@ async function editAndSave(page, bucket, values, successText) {
     assert.equal(firstEnsure.id, secondEnsure.id);
     configuration = await request('/collections/configuration');
     assert.equal(configuration.portfolios.filter(item => item.organizationId === createdOrganization.id).length, 2);
-    passed.push('Authorized Settings flow creates only selected desks; repeated ensure is idempotent');
+    passed.push('Settings reflects configured portfolios only; explicit creation is duplicate-safe');
 
     await page.locator('a[href="/collections/score"]').click();
     await page.getByRole('tab', { name: /Collection Companies/ }).click();

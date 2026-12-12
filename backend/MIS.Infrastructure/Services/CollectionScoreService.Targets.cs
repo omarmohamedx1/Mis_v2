@@ -141,7 +141,7 @@ public sealed partial class CollectionScoreService : IBankTargetsService
             var rules = JsonSerializer.Deserialize<ActScoreRules>(source.RulesJson, SourceJsonOptions);
             if (rules is null || !BankTargetPolicy.Matches(ReadTargets(target.ValuesJson), rules)) return Missing("TARGETS_SNAPSHOT_MISMATCH");
             var portfolio = await RequirePortfolioAsync(target.OrganizationId, target.PortfolioType, target.PortfolioId, token);
-            var result = await CalculateAsync(target.OrganizationId, target.PortfolioId, target.PortfolioType,
+            var result = await CalculateAsync(target.OrganizationId, target.PortfolioId,
                 target.ReportingPeriod, portfolio.CurrencyCode, token);
             return new(result.BalanceScore, result.MoreScore, result.Status, result.Issues);
         }

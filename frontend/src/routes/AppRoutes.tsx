@@ -40,6 +40,7 @@ const BankTargetsPage = lazy(() => import('../pages/collections/BankTargetsPage'
 const CollectionsScorePage = lazy(() => import('../pages/collections/CollectionsScorePage').then((module) => ({ default: module.CollectionsScorePage })));
 const CollectionsScoreOrganizationPage = lazy(() => import('../pages/collections/CollectionsScoreOrganizationPage').then((module) => ({ default: module.CollectionsScoreOrganizationPage })));
 const CollectionsScorePortfolioPage = lazy(() => import('../pages/collections/CollectionsScorePortfolioPage').then((module) => ({ default: module.CollectionsScorePortfolioPage })));
+const CollectionsScoreSubdivisionPage = lazy(() => import('../pages/collections/CollectionsScoreSubdivisionPage').then((module) => ({ default: module.CollectionsScoreSubdivisionPage })));
 const CollectionsScoreDashboardPage = lazy(() => import('../pages/collections/CollectionsScoreDashboardPage').then((module) => ({ default: module.CollectionsScoreDashboardPage })));
 const CollectionsCollectorsDashboardPage = lazy(() => import('../pages/collections/CollectionsCollectorsDashboardPage').then((module) => ({ default: module.CollectionsCollectorsDashboardPage })));
 const CollectionCasesPage = lazy(() => import('../pages/collections/CollectionCasesPage').then((module) => ({ default: module.CollectionCasesPage })));
@@ -298,6 +299,7 @@ export function AppRoutes() {
           <Route path="creditors" element={<CollectionsCreditorsDashboardPage />} />
           <Route path="score" element={<CollectionsScorePage />} />
           <Route path="score/targets" element={<BankTargetsPage />} />
+          <Route path="score/:organizationId/:portfolioType/:subClassification" element={<CollectionsScoreSubdivisionPage />} />
           <Route path="score/:organizationId/:portfolioType" element={<CollectionsScorePortfolioPage />} />
           <Route path="score/:organizationId/:portfolioType/portfolios/:portfolioId" element={<CollectionsScoreDashboardPage />} />
           <Route path="score/:organizationId" element={<CollectionsScoreOrganizationPage />} />

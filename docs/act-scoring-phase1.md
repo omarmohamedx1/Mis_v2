@@ -1,14 +1,16 @@
-# ACT scoring engine — Phase 1
+# Shared portfolio Score engine
 
 ## Scope and safety
 
 Implemented locally only. Engine/service unit tests use isolated EF InMemory stores. The broader Score HTTP/browser verification uses the disposable local PostgreSQL copy managed by `backend/scripts/score_all_copy.py`; its HTTP runner checks that original source rows remain unchanged. No production migration, seed, import, data mutation, push or deployment was performed.
 
-The existing Score Dashboard keeps its three cards, ten columns, six expandable BKT groups, navigation and edit/save/cancel buttons. Calculated/unavailable evaluations retain the edit button but disable it. Existing manual evaluations remain editable under the existing permissions. No WO/CORP scoring, rankings or commission posting is implemented.
+Score classification navigation uses the same `PRIMARY_OPTIONS` and `secondaryOptions` source as the bank and installment-company modules: ACT/WO each expose LOAN, VISA and AUTO; CORP exposes ACT and WO. Those options are visible even when no `CollectionPortfolio` row exists yet. Opening a missing subdivision initializes only that organization/classification pair, reuses an existing portfolio when present, requires organization-wide or global Score access, and records the creation in the collection audit log. A database uniqueness constraint and conflict re-read make repeated or concurrent initialization safe. Existing MAIN portfolios, customers, and historical score records are not rewritten.
+
+The existing Score Dashboard keeps its three cards, ten columns, six expandable BKT groups, navigation and edit/save/cancel buttons. Calculated/unavailable evaluations retain the edit button but disable it. Existing manual evaluations remain editable under the existing permissions. The same calculation engine is selected by organization, portfolio and month—not by ACT/WO/CORP classification—so a complete approved period snapshot uses the same formula for any configured portfolio. Rankings and commission posting are not implemented.
 
 ## Calculation and data contract
 
-`MIS.Application/Scoring/ActScoreEngine.cs` is pure decimal arithmetic. `ActScoreModels.cs` specifies organization, portfolio, currency and month on rules, opening cases and payment facts. Rules must be approved; source completeness and reconciliation must be explicitly declared. Duplicate cases/payments, mixed scopes, missing fields, invalid dates and incomplete rules are rejected. JSON parsing requires non-optional constructor inputs; missing amounts must not silently deserialize to zero.
+`MIS.Application/Scoring/ActScoreEngine.cs` is pure decimal arithmetic and is shared by every classification. `ActScoreModels.cs` specifies organization, portfolio, currency and month on rules, opening cases and payment facts; classification does not alter the formula. Rules must be approved; source completeness and reconciliation must be explicitly declared. Duplicate cases/payments, mixed scopes, missing fields, invalid dates and incomplete rules are rejected. JSON parsing requires non-optional constructor inputs; missing amounts must not silently deserialize to zero.
 
 Opening data includes case ID, starting BKT, original period balance, starting dues, BKT0..5 dues, historical collector and source reference. Payment snapshots reference case/payment IDs, payment date and approval/reversal times. Approved, unreversed payments as of the frozen cutoff count once. Current mutable case balances, current assignment and last-payment fields are never substituted for period facts. A future preparation workflow must validate these IDs against the authorized source, verify completeness, and freeze the snapshot. This phase does not expose an endpoint to ingest, fabricate, or approve source data.
 
@@ -38,7 +40,7 @@ Reference results: balance score 67.59992770007159; MORE 21.825491391292005; ove
 
 `CollectionScoreValues` and its audits are unchanged. Any existing manual row for the selected scope/month makes the whole month manual: no filling remaining cells with calculated data, no inferred calculated summary, no writeback. GET requests use no-tracking reads and never persist results. The manual save endpoint rejects attempts to create manual cells over a calculated source month; existing manual months retain their existing save behavior.
 
-Period discovery retains historical manual periods and the current month, and, when enabled, adds only scoped prepared ACT source periods. Incomplete source periods may be selected but explain why calculation is unavailable. Legacy rows lacking portfolio IDs are not silently reassigned.
+Period discovery retains historical manual periods and the current month, and, when enabled, adds only scoped prepared source periods for the selected portfolio. Incomplete source periods may be selected but explain why calculation is unavailable. Legacy rows lacking portfolio IDs are not silently reassigned.
 
 ## Remaining requirements before activation
 
@@ -46,7 +48,7 @@ Period discovery retains historical manual periods and the current month, and, w
 2. Review API startup before any restart: ordinary signing-key initialization currently calls `MigrateAsync`. The safe-startup setting `MIS__SkipStartupDatabaseChanges=true` avoids this. Production migration state and startup were not changed or verified.
 3. Approve and implement the separate preparation workflow for complete period opening/payment snapshots and rule approval. Establish payment cutoff, historical collector ownership, source IDs and currency consistency. No source import or approval endpoint is included in Phase 1.
 4. Approve period-specific targets, weights, rounding precision and any exceptional signed dues, negative stability targets or movement corrections. The existing edit buttons do not configure approved snapshots in Phase 1.
-5. Only after the schema and sources are ready, enable `Collections__ActScoring__Enabled=true`. Default is false; default requests never query the new table and explain that sources are not enabled. WO/CORP remain unavailable unless manual scores already exist.
+5. Only after the schema and sources are ready, enable `Collections__ActScoring__Enabled=true`. This legacy-named global feature flag enables the shared engine for every classification. Default is false; default requests explain that approved sources are not enabled. Any configured portfolio remains unavailable until its own complete, approved snapshot exists.
 6. Before adding revised approved calculated results in a later phase, add explicit revision/publication history. Phase 1 holds one frozen snapshot per month and calculates on read; there is no overwrite/republish workflow.
 
 ## Safe verification

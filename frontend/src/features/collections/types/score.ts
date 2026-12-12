@@ -40,7 +40,7 @@ export interface CollectionScorePortfolio {
   nameArabic: string;
   nameEnglish: string;
   currencyCode: string;
-  primaryClassification?: 'ACT' | 'WO' | 'CORP' | null;
+  primaryClassification?: string | null;
   subClassification?: string | null;
 }
 
@@ -49,7 +49,7 @@ export interface CollectionScoreDashboard {
   calculationIssues?: string[];
   calculationVersion?: string | null;
   organization: CollectionScoreOrganization;
-  portfolioType: 'ACT' | 'WO' | 'CORP' | 'GENERAL';
+  portfolioType: string;
   portfolio: CollectionScorePortfolio;
   reportingPeriod: string;
   canEdit: boolean;

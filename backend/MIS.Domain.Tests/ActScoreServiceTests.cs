@@ -54,7 +54,7 @@ public sealed class ActScoreServiceTests
     }
 
     [Fact]
-    public async Task Feature_is_disabled_by_default_and_WO_is_never_calculated_as_ACT()
+    public async Task Shared_approved_engine_uses_the_same_formula_for_ACT_and_WO_portfolios()
     {
         await using var f = await Fixture.Create();
         var disabled = new CollectionScoreService(f.Db, new Principal());
@@ -62,10 +62,26 @@ public sealed class ActScoreServiceTests
         Assert.Contains("ACT_NOT_ENABLED", result.CalculationIssues!); Assert.Null(result.Summary.ScoreAll);
         Assert.DoesNotContain("2026-10", (await disabled.GetPeriodsAsync(f.Org.Id, "ACT", f.Portfolio.Id, default)).Periods.Where(p => p != DateTime.UtcNow.ToString("yyyy-MM")));
         var wo = new CollectionPortfolio(f.Org.Id, "WO-TEST", "Test", "Test", "EGP", ActScoreEngineTests.Cutoff, "WO", "LOAN");
-        f.Db.Add(wo); await f.Db.SaveChangesAsync(); f.Db.ChangeTracker.Clear();
+        f.Db.Add(wo);
+        var (rules, input) = ActScoreEngineTests.Example();
+        var scope = rules.Scope with { OrganizationId = f.Org.Id, PortfolioId = wo.Id };
+        rules = rules with { Scope = scope };
+        input = input with
+        {
+            Scope = scope,
+            Cases = input.Cases.Select(item => item with { Scope = scope }).ToArray(),
+            Payments = input.Payments.Select(item => item with { Scope = scope }).ToArray(),
+        };
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        f.Db.Add(new ActScorePeriod(f.Org.Id, wo.Id, scope.Period, scope.Currency,
+            JsonSerializer.Serialize(rules, jsonOptions), JsonSerializer.Serialize(input, jsonOptions),
+            ActScoreEngineTests.Actor, ActScoreEngineTests.Cutoff));
+        await f.Db.SaveChangesAsync(); f.Db.ChangeTracker.Clear();
+        var actResult = await f.Service().GetDashboardAsync(f.Org.Id, "ACT", f.Portfolio.Id, "2026-10", default);
         result = await f.Service().GetDashboardAsync(f.Org.Id, "WO", wo.Id, "2026-10", default);
-        Assert.Contains("MODEL_NOT_APPROVED", result.CalculationIssues!);
-        Assert.Null(result.Summary.ScoreAll);
+        Assert.Equal("CALCULATED", result.CalculationStatus);
+        Assert.Equal(actResult.Summary.ScoreAll, result.Summary.ScoreAll);
+        Assert.InRange(result.Summary.ScoreAll!.Value, 63.022483m, 63.022485m);
     }
 
     [Fact]

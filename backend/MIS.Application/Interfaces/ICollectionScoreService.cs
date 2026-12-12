@@ -6,6 +6,7 @@ public interface ICollectionScoreService
 {
     Task<IReadOnlyCollection<CollectionScoreOrganizationDto>> GetOrganizationsAsync(CancellationToken token);
     Task<IReadOnlyCollection<CollectionScorePortfolioDto>> GetAllPortfoliosAsync(Guid organizationId, CancellationToken token);
+    Task<CollectionScorePortfolioDto> EnsureSubdivisionAsync(Guid organizationId, string portfolioType, string subClassification, CancellationToken token);
     Task<CollectionScoreSourceDto> GetSourceAsync(Guid organizationId, string portfolioType, Guid portfolioId, string reportingPeriod, CancellationToken token);
     Task SaveSourceAsync(Guid organizationId, string portfolioType, Guid portfolioId, SaveCollectionScoreSourceRequest request, CancellationToken token);
     Task<IReadOnlyCollection<CollectionScorePortfolioDto>> GetPortfoliosAsync(Guid organizationId, string portfolioType, CancellationToken token);

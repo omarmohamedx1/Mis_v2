@@ -1,6 +1,6 @@
 import { normalizeScoreClassification } from '../../features/collections/scoreScope';
-import { ArrowLeft, ArrowRight, BriefcaseBusiness } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { ArrowLeft, ArrowRight, BriefcaseBusiness, Building2, Car, CreditCard, Landmark, Layers3, WalletCards } from 'lucide-react';
+import { useCallback, useEffect, useState, type ComponentType } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { EmptyState } from '../../components/common/EmptyState';
 import { ErrorState } from '../../components/common/ErrorState';
@@ -8,10 +8,33 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { PageHeader } from '../../components/common/PageHeader';
 import { BankLogo } from '../../features/collections/components/BankLogo';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
-import { displayPrimary, isUuid } from '../../features/collections/organizationClassification';
+import {
+  deskHintKey,
+  deskLabelKey,
+  displayPrimary,
+  isUuid,
+  normalizePrimary,
+  secondaryOptions,
+  type PrimaryClassification,
+  type SubClassification,
+} from '../../features/collections/organizationClassification';
 import { collectionsService } from '../../features/collections/services/collectionsService';
 import type { CollectionScoreOrganization } from '../../features/collections/types/score';
 import type { CollectionScorePortfolio } from '../../features/collections/types/score';
+
+const primaryIcons: Record<PrimaryClassification, ComponentType<{ className?: string }>> = {
+  ACT: WalletCards,
+  WO: Layers3,
+  CORP: Building2,
+};
+
+const secondaryIcons: Record<SubClassification, ComponentType<{ className?: string }>> = {
+  LOAN: Landmark,
+  VISA: CreditCard,
+  AUTO: Car,
+  ACT: WalletCards,
+  WO: Layers3,
+};
 
 interface PageData {
   organization?: CollectionScoreOrganization;
@@ -69,6 +92,10 @@ function ScorePortfolios() {
   const organizationName = language === 'ar'
     ? data.organization.nameArabic || data.organization.nameEnglish
     : data.organization.nameEnglish || data.organization.nameArabic;
+  const primary = normalizePrimary(classification);
+  const subdivisions = primary ? secondaryOptions(primary) : [];
+  const supplementalPortfolios = data.portfolios.filter(portfolio =>
+    !primary || !subdivisions.includes(portfolio.subClassification as SubClassification));
 
   return (
     <div className="mx-auto max-w-[1100px]" dir={isRtl ? 'rtl' : 'ltr'}>
@@ -93,16 +120,42 @@ function ScorePortfolios() {
           </span>
         )}
       />
-      <p className="mb-6 text-sm leading-6 text-slate-500">{ct('scoreChooseSpecificPortfolio')}</p>
-      {data.portfolios.length === 0 ? (
-        <EmptyState
-          className="rounded-3xl border border-mis-border bg-white"
-          title={ct('scoreNoPortfolios')}
-          description={ct('scoreNoPortfoliosDescription')}
-        />
-      ) : (
+      <p className="mb-6 text-sm leading-6 text-slate-500">
+        {primary
+          ? ct(primary === 'CORP' ? 'chooseCorporateClassification' : 'chooseProductClassification')
+          : ct('scoreChooseSpecificPortfolio')}
+      </p>
+      {primary ? (
         <section aria-label={ct('scoreChooseSpecificPortfolio')} className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {data.portfolios.map(portfolio => {
+          {subdivisions.map(subdivision => {
+            const existing = data.portfolios.find(portfolio => portfolio.subClassification?.toUpperCase() === subdivision);
+            const Icon = secondaryIcons[subdivision];
+            const href = existing
+              ? `/collections/score/${organizationId}/${primary.toLowerCase()}/portfolios/${existing.id}`
+              : `/collections/score/${organizationId}/${primary.toLowerCase()}/${subdivision.toLowerCase()}`;
+            return (
+              <Link
+                className="group flex min-h-44 min-w-0 flex-col justify-between rounded-[1.75rem] border border-mis-border bg-white p-6 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-mis-sky hover:shadow-panel focus-visible:border-mis-blue sm:p-7"
+                key={subdivision}
+                data-score-subclassification={subdivision}
+                to={href}
+              >
+                <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-mis-pale text-mis-primary">
+                  <Icon className="h-6 w-6" aria-hidden="true" />
+                </span>
+                <span className="mt-6 min-w-0">
+                  <span className="text-xs font-bold uppercase tracking-[0.16em] text-mis-primary" data-bidi="ltr">{displayPrimary(subdivision)}</span>
+                  <strong className="mt-1 block text-2xl font-bold text-mis-navy">{ct(deskLabelKey(subdivision))}</strong>
+                  <span className="mt-2 block text-sm leading-6 text-slate-500 [overflow-wrap:anywhere]">{ct(deskHintKey(primary, subdivision))}</span>
+                </span>
+              </Link>
+            );
+          })}
+        </section>
+      ) : null}
+      {supplementalPortfolios.length > 0 ? (
+        <section aria-label={ct('scoreChooseSpecificPortfolio')} className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {supplementalPortfolios.map(portfolio => {
             const name = language === 'ar'
               ? portfolio.nameArabic || portfolio.nameEnglish
               : portfolio.nameEnglish || portfolio.nameArabic;
@@ -130,7 +183,14 @@ function ScorePortfolios() {
             );
           })}
         </section>
-      )}
+      ) : null}
+      {!primary && supplementalPortfolios.length === 0 ? (
+        <EmptyState
+          className="rounded-3xl border border-mis-border bg-white"
+          title={ct('scoreNoPortfolios')}
+          description={ct('scoreNoPortfoliosDescription')}
+        />
+      ) : null}
     </div>
   );
 }

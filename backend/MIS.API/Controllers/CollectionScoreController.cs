@@ -22,6 +22,11 @@ public sealed class CollectionScoreController : ControllerBase
     public Task<IReadOnlyCollection<CollectionScorePortfolioDto>> AllPortfolios(Guid organizationId, CancellationToken token) =>
         _score.GetAllPortfoliosAsync(organizationId, token);
 
+    [HttpPost("{portfolioType}/subdivisions/{subClassification}")]
+    public Task<CollectionScorePortfolioDto> EnsureSubdivision(Guid organizationId, string portfolioType,
+        string subClassification, CancellationToken token) =>
+        _score.EnsureSubdivisionAsync(organizationId, portfolioType, subClassification, token);
+
     [HttpGet("{portfolioType}/portfolios/{portfolioId:guid}/source")]
     public Task<CollectionScoreSourceDto> Source(Guid organizationId, string portfolioType, Guid portfolioId,
         [FromQuery] string reportingPeriod, CancellationToken token) =>

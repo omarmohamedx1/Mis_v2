@@ -76,6 +76,65 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                 x.CurrencyCode, x.PrimaryClassification, x.SubClassification)).ToArrayAsync(token);
     }
 
+    public async Task<CollectionScorePortfolioDto> EnsureSubdivisionAsync(Guid organizationId, string portfolioType,
+        string subClassification, CancellationToken token)
+    {
+        _ = await RequireOrganizationAsync(organizationId, token);
+        var normalizedPrimary = NormalizePortfolio(portfolioType);
+        (string Primary, string Sub) classification;
+        try
+        {
+            classification = PortfolioClassification.Require(normalizedPrimary, subClassification);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new HrValidationException(exception.Message);
+        }
+
+        if (classification.Primary != normalizedPrimary)
+            throw new HrValidationException("The selected subdivision does not belong to this classification.");
+
+        var existing = await _db.CollectionPortfolios.AsNoTracking().SingleOrDefaultAsync(item =>
+            item.OrganizationId == organizationId &&
+            item.PrimaryClassification == classification.Primary &&
+            item.SubClassification == classification.Sub, token);
+        if (existing is not null)
+        {
+            _ = await RequirePortfolioAsync(organizationId, classification.Primary, existing.Id, token);
+            return MapPortfolio(existing);
+        }
+
+        var canInitialize = HasRole(SystemRoleNames.Admin) ||
+                            HasRole(SystemRoleNames.CollectionsOperationsManager) ||
+                            HasRole(SystemRoleNames.CollectionsReviewer) ||
+                            HasRole(SystemRoleNames.CollectionsAuditor) ||
+                            await _db.CollectionUserAccess.AsNoTracking().AnyAsync(access =>
+                                access.UserId == _user.UserId &&
+                                access.OrganizationId == organizationId &&
+                                access.PortfolioId == null, token);
+        if (!canInitialize)
+            throw new HrNotFoundException("The organization or subdivision is outside your access scope.");
+
+        var (portfolio, _) = await ClassifiedPortfolio.ResolveOrCreateAsync(_db, organizationId,
+            classification.Primary, classification.Sub, token, created => new CollectionAuditLog(
+                _user.UserId,
+                "ScorePortfolioInitialized",
+                nameof(CollectionPortfolio),
+                created.Id,
+                null,
+                null,
+                JsonSerializer.Serialize(new
+                {
+                    OrganizationId = organizationId,
+                    PrimaryClassification = classification.Primary,
+                    SubClassification = classification.Sub,
+                }, JsonOptions),
+                "SCORE",
+                DateTimeOffset.UtcNow));
+        _ = await RequirePortfolioAsync(organizationId, classification.Primary, portfolio.Id, token);
+        return MapPortfolio(portfolio);
+    }
+
     public async Task<CollectionScoreDashboardDto> GetDashboardAsync(Guid organizationId, string portfolioType, Guid portfolioId, string? reportingPeriod, CancellationToken token)
     {
         var organization = await RequireOrganizationAsync(organizationId, token);
@@ -105,7 +164,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                     Weight = existing.Weight ?? defaults.Weight,
                 };
             }).ToArray();
-            if (_actEnabled && normalizedPortfolio == "ACT" && storedValues.Length > 0 && !source.Available)
+            if (_actEnabled && storedValues.Length > 0 && !source.Available)
                 return new CollectionScoreBucketDto(code, BucketVersion(rows), cells);
             return CollectionScoreCalculator.Calculate(code, BucketVersion(rows), cells, source.Cases, source.Available)
                 with { SystemCaseCount = source.SystemBuckets.GetValueOrDefault(int.Parse(code[3..], CultureInfo.InvariantCulture)) };
@@ -113,7 +172,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
 
         // A single legacy/manual row takes precedence over the whole calculated month.
         var calculation = storedValues.Length > 0 ? null
-            : await CalculateAsync(organizationId, portfolioId, normalizedPortfolio, period, portfolio.CurrencyCode, token);
+            : await CalculateAsync(organizationId, portfolioId, period, portfolio.CurrencyCode, token);
         if (calculation is not null && calculation.Buckets.Count > 0)
             buckets = calculation.Buckets.Select(b => new CollectionScoreBucketDto($"BKT{b.Bucket}", string.Empty,
                 b.Cells.Select(c => new CollectionScoreCellDto(c.Category, c.CaseCount, c.ActualBalance,
@@ -182,10 +241,9 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
         return (await GetDashboardAsync(organizationId, portfolioType, portfolioId, reportingPeriod, token)).Summary;
     }
 
-    private async Task<ActScoreResult> CalculateAsync(Guid organizationId, Guid portfolioId, string type,
+    private async Task<ActScoreResult> CalculateAsync(Guid organizationId, Guid portfolioId,
         DateOnly period, string currency, CancellationToken token)
     {
-        if (type != "ACT") return ActScoreResult.Unavailable("MODEL_NOT_APPROVED");
         if (!_actEnabled) return ActScoreResult.Unavailable("ACT_NOT_ENABLED");
         var source = await _db.ActScorePeriods.AsNoTracking().SingleOrDefaultAsync(x =>
             x.OrganizationId == organizationId && x.PortfolioId == portfolioId && x.ReportingPeriod == period, token);
@@ -345,6 +403,10 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
         return organization;
     }
 
+    private static CollectionScorePortfolioDto MapPortfolio(CollectionPortfolio portfolio) =>
+        new(portfolio.Id, portfolio.OrganizationId, portfolio.Code, portfolio.NameArabic, portfolio.NameEnglish,
+            portfolio.CurrencyCode, portfolio.PrimaryClassification, portfolio.SubClassification);
+
     private async Task<CollectionPortfolio> RequirePortfolioAsync(Guid organizationId, string portfolioType, Guid portfolioId, CancellationToken token) =>
         await AccessiblePortfolios(organizationId, portfolioType)
             .SingleOrDefaultAsync(item => item.Id == portfolioId, token)
@@ -451,10 +513,8 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
 
     private static string NormalizePortfolio(string value)
     {
-        var normalized = value.Trim().ToUpperInvariant();
-        return normalized is "ACT" or "WO" or "CORP" or "GENERAL"
-            ? normalized
-            : throw new HrValidationException("Portfolio type must be ACT, WO, CORP, or GENERAL for an unclassified portfolio.");
+        return PortfolioClassification.Normalize(value)
+            ?? throw new HrValidationException("Portfolio type must be a valid classification or GENERAL for an unclassified portfolio.");
     }
 
     private static string NormalizeBucket(string value)
