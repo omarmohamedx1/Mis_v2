@@ -4,19 +4,30 @@ import { Link } from 'react-router-dom';
 import { AccountingKpi, useAccountingText } from '../../features/accounting/accountingUi';
 import { AccountingExportButton, BookError, BookHeader, DateRange, categories, categoryPaths, monthRange, panel } from '../../features/accounting/bookUi';
 import { accountingBookService } from '../../features/accounting/services/accountingBookService';
+import { validWorkspaceRange } from '../../features/accounting/workspaceDates';
 import type { BookSummary } from '../../features/accounting/types/book';
 import { getApiErrorMessage } from '../../services/apiClient';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
 export function AccountingOverviewPage() {
   const a = useAccountingText(); const [range, setRange] = useState(monthRange); const [data, setData] = useState<BookSummary>(); const [error, setError] = useState('');
-  useEffect(() => { let active = true; setData(undefined); setError(''); accountingBookService.summary(range.from, range.to).then(d => { if (active) setData(d); }).catch(e => { if (active) setError(getApiErrorMessage(e, a.text('تعذر تحميل الملخص', 'Could not load summary'))); }); return () => { active = false; }; }, [range]);
+  const validRange = validWorkspaceRange(range);
+  useEffect(() => {
+    setData(undefined);
+    setError('');
+    if (!validRange) return;
+    let active = true;
+    accountingBookService.summary(range.from, range.to)
+      .then(result => { if (active) setData(result); })
+      .catch(reason => { if (active) setError(getApiErrorMessage(reason, a.text('تعذر تحميل الملخص', 'Could not load summary'))); });
+    return () => { active = false; };
+  }, [range, validRange]);
   const costCategories = data?.categories.filter(x => !['INCOME', 'REVENUE', 'ADVANCE', 'CARRIED_ADVANCE', 'ADVANCE_REPAYMENT'].includes(x.category) && (x.amount !== 0 || x.count > 0)).sort((x, y) => y.amount - x.amount) ?? [];
   const max = Math.max(1, ...costCategories.map(x => Math.abs(x.amount)));
   return <div className="space-y-6">
-    <BookHeader title={a.text('المصروفات والوارد', 'Expenses & income')} description={a.text('سجلات وارد الشركة ناقص مصروفات الشركة خلال الفترة المحددة، مع تفاصيل مستقلة للإيرادات والتدفق النقدي.', 'Company Income records less shared company expenses for the selected period, with separate revenue and cash-flow details.')}><AccountingExportButton report="summary" filter={range} /><Link to="/finance/exports" className="inline-flex items-center gap-2 rounded-xl bg-mis-primary px-4 py-2.5 text-sm font-bold text-white"><FileSpreadsheet className="h-4 w-4" />{a.text('مركز السحبات', 'Export center')}</Link></BookHeader>
-    <div className={panel}><DateRange {...range} onChange={(from, to) => setRange({ from, to })} /></div><BookError error={error} />
-    {!data && !error ? <div className="grid min-h-60 place-items-center"><LoadingSpinner /></div> : data && <>
+    <BookHeader title={a.text('المصروفات والوارد', 'Expenses & income')} description={a.text('سجلات وارد الشركة ناقص مصروفات الشركة خلال الفترة المحددة، مع تفاصيل مستقلة للإيرادات والتدفق النقدي.', 'Company Income records less shared company expenses for the selected period, with separate revenue and cash-flow details.')}><AccountingExportButton report="summary" filter={range} disabled={!validRange} /><Link to="/finance/exports" className="inline-flex items-center gap-2 rounded-xl bg-mis-primary px-4 py-2.5 text-sm font-bold text-white"><FileSpreadsheet className="h-4 w-4" />{a.text('مركز السحبات', 'Export center')}</Link></BookHeader>
+    <div className={panel}><DateRange {...range} onChange={(from, to) => setRange({ from, to })} /></div><BookError error={validRange ? error : a.text('حدد تاريخ بداية ونهاية صالحين لعرض الملخص.', 'Select a valid start and end date to see the summary.')} />
+    {validRange && !data && !error ? <div className="grid min-h-60 place-items-center"><LoadingSpinner /></div> : validRange && data && <>
       <div className="grid gap-4 lg:grid-cols-[1.2fr_2fr]"><article className="relative overflow-hidden rounded-2xl bg-mis-navy p-6 text-white shadow-lg"><div className="absolute -end-12 -top-12 h-52 w-52 rounded-full bg-white/5" /><p className="flex items-center gap-2 text-sm text-sky-200"><Wallet className="h-4 w-4" />{a.text('صافي الإيرادات بعد المصروفات', 'Revenue less expenses')}</p><p className={`relative mt-5 text-4xl font-bold tracking-tight ${data.revenue - data.expenses < 0 ? 'text-rose-200' : 'text-white'}`} data-bidi="ltr">{a.money(data.revenue - data.expenses)}</p><div className="mt-6 grid grid-cols-2 gap-4 border-t border-white/15 pt-5"><div><p className="mb-2 text-xs text-sky-200">{a.text('إيرادات', 'Revenue')}</p><p className="font-bold" data-bidi="ltr">{a.money(data.revenue)}</p></div><div><p className="mb-2 text-xs text-sky-200">{a.text('إجمالي المصروفات', 'Total expenses')}</p><p className="font-bold" data-bidi="ltr">{a.money(data.expenses)}</p></div></div></article><div className="grid gap-4 sm:grid-cols-2"><AccountingKpi label={a.text('وارد الشركة', 'Company income')} value={a.money(data.companyIncome)} hint={a.text('سجلات وارد الشركة ناقص المصروفات خلال الفترة المحددة', 'Company Income records less expenses within the selected period')} /><AccountingKpi label={a.text('الوارد النقدي', 'Cash inflow')} value={a.money(data.cashIn)} hint={a.text('يشمل المقبوضات وسداد السلف', 'Includes receipts and advance repayments')} /><AccountingKpi label={a.text('الخارج النقدي', 'Cash outflow')} value={a.money(data.cashOut)} hint={a.text('يشمل المصروفات وصرف السلف', 'Includes expenses and advances issued')} /><AccountingKpi label={a.text('صافي التدفق النقدي', 'Net cash flow')} value={a.money(data.netCashFlow)} /><AccountingKpi label={a.text('حركات قديمة غير مسجلة', 'Older unrecorded entries')} value={a.money(data.pendingAmount)} hint={`${a.number(data.pendingCount)} ${a.text('حركة', 'entries')}`} /></div></div>
       <div className="grid gap-4 sm:grid-cols-3"><AccountingKpi label={a.text('رصيد السلف المتبقي', 'Outstanding advances')} value={a.money(data.outstandingAdvances)} hint={a.text('رصيد حتى نهاية الفترة المختارة', 'Balance as of the end date')} /><AccountingKpi label={a.text('منها سلف مرحلة', 'Including carried balances')} value={a.money(data.carriedAdvances)} /><AccountingKpi label={a.text('سلف مصروفة / مسددة خلال الفترة', 'Advances issued / repaid')} value={`${a.money(data.advancesIssued)} / ${a.money(data.advanceRepayments)}`} /></div>
       {data.legacyPaidCount > 0 && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{a.text(`الملخص يشمل ${data.legacyPaidCount} سجل صرف سابق لم يكن له قيد مرتبط. تفاصيلها متاحة في ملف الملخص للمراجعة قبل تسوية أرصدة الدفتر.`, `Includes ${data.legacyPaidCount} previously paid records without linked journals. Their details are in the summary export for reconciliation.`)}</p>}

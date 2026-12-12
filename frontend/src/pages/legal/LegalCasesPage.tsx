@@ -104,7 +104,7 @@ export function LegalCasesPage() {
       </div>
 
       {error ? (
-        <ErrorState title={l.text('تعذر تحميل القضايا', 'Could not load legal cases')} onRetry={() => setPage((value) => value)} />
+        <ErrorState title={l.text('تعذر تحميل القضايا', 'Could not load legal cases')} onRetry={() => setRefreshVersion((value) => value + 1)} />
       ) : loading ? (
         <div className="grid min-h-[280px] place-items-center"><LoadingSpinner /></div>
       ) : (

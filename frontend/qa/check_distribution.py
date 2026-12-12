@@ -42,6 +42,9 @@ def requests():
 
 def reset(kind, language):
     driver.get(f'http://127.0.0.1:5181/qa/distribution.html?kind={kind}&lang={language}')
+    if kind == 'general':
+        opener = wait.until(lambda d: next(iter(d.find_elements(By.CSS_SELECTOR, '[data-distribution-organizations] tbody button')), None))
+        click(opener)
     rows_ready()
 
 def fit(label):
@@ -67,7 +70,7 @@ try:
             check(not footer_button.is_enabled(), f'{kind} {language}: collector selection is required')
             links = dialog().find_elements(By.CSS_SELECTOR, 'fieldset button')
             click(links[0])
-            check(all(item.is_selected() for item in dialog().find_elements(By.CSS_SELECTOR, 'input[type=checkbox]')), f'{kind} {language}: select all collectors')
+            check(all(item.is_selected() for item in dialog().find_elements(By.CSS_SELECTOR, 'fieldset input[type=checkbox]')), f'{kind} {language}: select all collectors')
             click(dialog().find_elements(By.CSS_SELECTOR, 'fieldset button')[1])
             check(not dialog().find_elements(By.CSS_SELECTOR, 'footer button')[-1].is_enabled(), f'{kind} {language}: clearing collectors stays cleared')
             click(dialog().find_elements(By.CSS_SELECTOR, 'fieldset button')[0])
@@ -97,9 +100,9 @@ try:
                 reset_capacity = dialog().find_element(By.ID, 'assignment-capacity-help').find_element(By.XPATH, 'following-sibling::button')
                 click(reset_capacity)
                 check(capacity.get_attribute('value') == '8', f'{kind} {language}: automatic calculation can be restored')
-                click(dialog().find_elements(By.CSS_SELECTOR, 'input[type=checkbox]')[1])
+                click(dialog().find_elements(By.CSS_SELECTOR, 'fieldset input[type=checkbox]')[1])
                 check(capacity.get_attribute('value') == '13', f'{kind} {language}: changing collectors recalculates capacity')
-                click(dialog().find_elements(By.CSS_SELECTOR, 'input[type=checkbox]')[1])
+                click(dialog().find_elements(By.CSS_SELECTOR, 'fieldset input[type=checkbox]')[1])
                 click(dialog().find_elements(By.CSS_SELECTOR, 'input[type=radio]')[1])
                 check(capacity.get_attribute('value') == '72', f'{kind} {language}: matching queue uses 125 actual cases')
                 click(dialog().find_elements(By.CSS_SELECTOR, 'input[type=radio]')[0])

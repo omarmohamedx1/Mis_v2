@@ -20,6 +20,7 @@ export function DataEntryFilesPage() {
   const selectedId = params.get('client') ?? '';
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const [reloadClients, setReloadClients] = useState(0);
   const [clients, setClients] = useState<DataEntryClientListItem[]>([]);
   const [documents, setDocuments] = useState<DataEntryDocument[]>([]);
   const [loadingClients, setLoadingClients] = useState(true);
@@ -43,7 +44,7 @@ export function DataEntryFilesPage() {
       .catch(() => { if (!cancelled) setError(true); })
       .finally(() => { if (!cancelled) setLoadingClients(false); });
     return () => { cancelled = true; };
-  }, [query]);
+  }, [query, reloadClients]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -72,7 +73,7 @@ export function DataEntryFilesPage() {
         description={d.text('اختار العميل، سجّل الملف عبارة عن إيه، وارفع أي ورق: شهادة ميلاد، بطاقة، عقد، أو أي ملف تاني. كل ملف لوحده ويتفتح بعد الرفع.', 'Pick a client, record what the file is, and upload any paper: birth certificate, ID, contract, or any other file. Each file stays separate and opens after upload.')}
       />
       {error ? (
-        <ErrorState title={d.text('تعذر تحميل العملاء', 'Could not load clients')} onRetry={() => setQuery((value) => value)} />
+        <ErrorState title={d.text('تعذر تحميل العملاء', 'Could not load clients')} onRetry={() => setReloadClients((value) => value + 1)} />
       ) : (
         <div className="grid gap-4 lg:grid-cols-[20rem_minmax(0,1fr)]">
           <section className="rounded-2xl border border-mis-border bg-white shadow-sm">

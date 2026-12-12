@@ -122,7 +122,7 @@ export function DataEntryClientsPage() {
       </div>
 
       {error ? (
-        <ErrorState title={d.text('تعذر تحميل العملاء', 'Could not load clients')} onRetry={() => setQuery((value) => value)} />
+        <ErrorState title={d.text('تعذر تحميل العملاء', 'Could not load clients')} onRetry={() => setReloadKey((value) => value + 1)} />
       ) : loading ? (
         <div className="grid min-h-[280px] place-items-center"><LoadingSpinner /></div>
       ) : (

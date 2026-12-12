@@ -1,5 +1,5 @@
 import { twMerge } from 'tailwind-merge';
-import { forwardRef, useId, useState, type InputHTMLAttributes, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import { useLocalization } from '../../context/LocalizationContext';
 import { FormField, formControlClass, joinDescribedBy } from './FormField';
 
@@ -29,10 +29,29 @@ export const FileInput = forwardRef<HTMLInputElement, FileInputProps>(function F
 ) {
   const { t } = useLocalization();
   const generatedId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
   const inputId = id ?? name ?? generatedId;
   const errorId = error ? `${inputId}-error` : undefined;
   const hintId = hint ? `${inputId}-hint` : undefined;
+
+  useImperativeHandle(ref, () => inputRef.current!, []);
+  useEffect(() => {
+    const input = inputRef.current;
+    const form = input?.form;
+    if (!input || !form) return;
+
+    let frame = 0;
+    const onReset = () => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => setFileName(input.files?.[0]?.name ?? ''));
+    };
+    form.addEventListener('reset', onReset);
+    return () => {
+      form.removeEventListener('reset', onReset);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [props.form]);
 
   return (
     <FormField className={containerClassName} error={error} errorId={errorId} hint={hint} hintId={hintId} inputId={inputId} label={label} required={required}>
@@ -50,7 +69,7 @@ export const FileInput = forwardRef<HTMLInputElement, FileInputProps>(function F
             setFileName(event.target.files?.[0]?.name ?? '');
             onChange?.(event);
           }}
-          ref={ref}
+          ref={inputRef}
           required={required}
           type="file"
           {...props}

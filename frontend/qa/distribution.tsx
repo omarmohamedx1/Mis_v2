@@ -18,8 +18,8 @@ window.addEventListener('error', event => qa.errors.push(event.message));
 window.addEventListener('unhandledrejection', event => qa.errors.push(String(event.reason)));
 if (kind !== 'general') history.replaceState(null, '', `/${kind === 'installment' ? 'installment-companies' : 'banks'}/${id}/act/auto/distribution`);
 const collectors = [
-  { id: 'c1', name: 'أحمد محمد · Ahmed Mohamed', assignedCases: 12, totalOutstanding: 24000, activeWorkload: 12, teamName: 'فريق التحصيل / Collections', teamId: 'team' },
-  { id: 'c2', name: 'سارة علي · Sara Ali', assignedCases: 7, totalOutstanding: 14000, activeWorkload: 7, teamName: 'فريق التحصيل / Collections', teamId: 'team' },
+  { id: 'c1', name: 'أحمد محمد · Ahmed Mohamed', assignedCases: 12, totalOutstanding: 24000, activeWorkload: 12, teamName: 'فريق التحصيل / Collections', teamId: 'team', organizationIds: [id] },
+  { id: 'c2', name: 'سارة علي · Sara Ali', assignedCases: 7, totalOutstanding: 14000, activeWorkload: 7, teamName: 'فريق التحصيل / Collections', teamId: 'team', organizationIds: [id] },
 ];
 const rows = Array.from({ length: Number(options.get('count') ?? 125) }, (_, i) => ({ id: `case-${i}`, caseNumber: `CASE-${String(i).padStart(3, '0')}`, customerName: i < 3 ? 'FILTER عميل مطابق' : `عميل رقم ${i} · Customer ${i}`, outstandingAmount: 1000 + i, outstandingBalance: 1000 + i, mobile: '01012345678', status: 'ACTIVE', importName: 'محفظة أكتوبر / October portfolio', clientName: 'بنك تجريبي / Demo bank', portfolioName: 'October portfolio', customerCode: `C-${i}`, daysPastDue: 45, bucket: '31–60', priority: 'MEDIUM' }));
 const assignedRows = rows.slice(0, 2).map(row => ({ ...row, collectorId: 'c1', collectorName: collectors[0].name, assignedCollectorName: collectors[0].name, assignedAt: '2026-10-10T10:00:00Z' }));
@@ -32,6 +32,7 @@ apiClient.defaults.adapter = async config => {
   if (qa.fail) throw new Error('Synthetic loading failure');
   let data: any;
   if (/\/summary$/.test(url.pathname) || url.pathname === '/collections/dashboard') data = { totalCases: 127, unassignedCases: 125, assignedCases: 2, collectors: 2, activeCollectors: 2 };
+  else if (url.pathname === '/collections/assignments/organizations') data = [{ id, code: 'DEMO', name: 'Demo bank', organizationType: 'BANK', totalCases: 127, assignedCases: 2, unassignedCases: 125, outstanding: 0 }];
   else if (/\/collectors$/.test(url.pathname)) data = collectors;
   else if (/\/imports$/.test(url.pathname)) data = [{ id: 'import', name: 'October portfolio' }];
   else if (/\/clients$/.test(url.pathname)) data = { items: [{ id: 'client', name: 'Demo bank' }], totalCount: 1, totalPages: 1 };
