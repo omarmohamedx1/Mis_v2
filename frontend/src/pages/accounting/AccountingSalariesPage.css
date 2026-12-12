@@ -1,0 +1,73 @@
+.salary-table { container-type: inline-size; }
+.salary-table table :is(th, td) { padding-inline: .625rem; vertical-align: middle; }
+.salary-table thead th, .salary-table td[data-bidi], .salary-table td:nth-last-child(-n+3) { white-space: nowrap; }
+.salary-table .salary-select-label { display: none; }
+
+@container (max-width: 71rem) {
+  .salary-table table :is(th, td) { padding-inline: .375rem; }
+  /* The dropdown already displays the current employee status. */
+  .salary-table td:nth-child(7) > div > span { display: none; }
+  .salary-table thead th { white-space: normal; }
+  .salary-table td:nth-child(3) { min-width: 7rem; }
+}
+
+@container (max-width: 55rem) {
+  .salary-table :is(table, thead, tbody, thead tr) { display: block; }
+  .salary-table thead th:not(:first-child) { display: none; }
+  .salary-table th:first-child {
+    display: flex;
+    flex-direction: row-reverse;
+    justify-content: flex-end;
+    align-items: center;
+    gap: .75rem;
+    padding-inline: 1rem;
+  }
+  .salary-table .salary-select-label { display: inline; }
+  .salary-table tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr auto;
+    grid-template-areas:
+      "check name name number"
+      ". department department department"
+      "basic basic net net"
+      "employee employee payment payment"
+      "action action action action";
+    align-items: center;
+    gap: .5rem;
+    padding: 1rem;
+  }
+  .salary-table tbody td { padding: 0; min-width: 0; max-width: none; overflow-wrap: anywhere; }
+  .salary-table td:first-child { grid-area: check; }
+  .salary-table td:nth-child(2) { grid-area: number; }
+  .salary-table tbody td:nth-child(3) { grid-area: name; min-width: 0; }
+  .salary-table td:nth-child(4) { grid-area: department; font-size: .8125rem; }
+  .salary-table td:nth-child(5) { grid-area: basic; }
+  .salary-table td:nth-child(6) { grid-area: net; }
+  .salary-table td:nth-child(7) { grid-area: employee; }
+  .salary-table td:nth-child(8) { grid-area: payment; text-align: end; }
+  .salary-table td:last-child { grid-area: action; }
+  .salary-table td:last-child button { width: 100%; background: #f1f5f9; }
+  .salary-table td[data-label] { white-space: normal; text-align: left; padding-block: .5rem; }
+  [dir=rtl] .salary-table td[data-label] { text-align: right; }
+  .salary-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: #64748b;
+    font-size: .75rem;
+    font-weight: 500;
+    margin-bottom: .25rem;
+  }
+}
+
+@container (max-width: 22rem) {
+  .salary-table tbody tr {
+    grid-template-areas:
+      "check name name number"
+      ". department department department"
+      "basic basic net net"
+      "employee employee employee employee"
+      "payment payment payment payment"
+      "action action action action";
+  }
+  .salary-table td:nth-child(8) { text-align: start; }
+}

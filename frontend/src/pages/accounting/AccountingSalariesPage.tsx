@@ -1,4 +1,4 @@
-import { PageActions } from '../../components/common/PageActions';
+import './AccountingSalariesPage.css';
 import { Modal } from '../../components/common/Modal';
 import { AccountingDeleteButton } from '../../features/accounting/AccountingDeleteButton';
 import { AccountingExportButton, useAccountingMoneyConfirm } from '../../features/accounting/bookUi';
@@ -156,23 +156,24 @@ ${selected.notes ?? ''}` : '';
 
   return (
     <div className="space-y-5">{moneyDialog}
-      <header className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-mis-navy">{a.text('المرتبات', 'Salaries')}</h1>
           <p className="text-sm text-slate-500">{a.text('مسير شهري من بيانات الموظفين والتعويضات الحالية. خصومات الغياب والتأخير وزيارات الجمعة تُحسب من الموارد البشرية تلقائيًا.', 'Monthly payroll from current employees and compensation. Absence, late, and Friday-visit deductions are calculated automatically from HR.')}</p>
           {canOpenHrPayroll ? <Link className="mt-2 inline-flex text-sm font-semibold text-mis-primary" to="/hr/payroll">{a.text('فتح صافي مرتبات الموارد البشرية', 'Open HR net salaries')}</Link> : null}
         </div>
-        <PageActions><div className="flex min-w-0 flex-wrap gap-2">
+        <div className="grid min-w-0 shrink-0 grid-cols-2 items-start gap-2 sm:flex sm:flex-wrap sm:items-center [&>div]:min-w-0 sm:[&>div:first-child]:w-36">
           <AccountingMonthSelect value={month} onChange={setMonth} />
-          <input aria-label={a.text('السنة', 'Year')} className="h-11 w-24 rounded-xl border border-mis-control px-3 text-sm" type="number" value={year} onChange={(event) => setYear(Number(event.target.value))} />
+          <input aria-label={a.text('السنة', 'Year')} className="h-11 w-full min-w-0 rounded-xl bg-white text-center tabular-nums sm:w-24 border border-mis-control px-3 text-sm" type="number" value={year} onChange={(event) => setYear(Number(event.target.value))} />
           <Button disabled={busy} fullWidth={false} leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => void generate()} size="md">{a.text('توليد / تحديث', 'Generate / refresh')}</Button>
+          <AccountingExportButton report="salaries" filter={{ year, month, periodId: periodId || undefined, search: search || undefined, status: status || undefined }} disabled={!periodId} />
         </div>
-      <AccountingExportButton report="salaries" filter={{ year, month, periodId: periodId || undefined, search: search || undefined, status: status || undefined }} disabled={!periodId} /></PageActions></header>
+      </header>
 
       {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
 
       {periodId ? (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-[1fr_1.5fr_1fr_1fr_1fr] [&>article]:min-w-0 [&>article]:p-4 [&>article:nth-child(2)]:col-span-2 xl:[&>article:nth-child(2)]:col-span-1 max-sm:[&>article:nth-child(2)]:-order-1 rtl:[&_.ds-metric-value]:text-right">
           <AccountingKpi label={a.text('عدد الموظفين', 'Employees')} value={a.number(currentPeriod?.employeeCount ?? rows.length)} />
           <AccountingKpi label={a.text('صافي المسير', 'Net payroll')} value={a.money(currentPeriod?.totalNet ?? totalNet)} />
           <AccountingKpi label={a.text('تم صرفه', 'Paid')} value={a.number(paidRows.length)} />
@@ -181,17 +182,17 @@ ${selected.notes ?? ''}` : '';
         </div>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <input className="min-w-[220px] flex-1 rounded-xl border border-mis-control px-3 py-2 text-sm" placeholder={a.text('بحث بالموظف', 'Search employee')} value={search} onChange={(event) => setSearch(event.target.value)} />
-        <ProfessionalSelect aria-label={a.text('حالة الموظف', 'Employee Status')} className="min-h-11 min-w-[12rem] rounded-xl border border-mis-control bg-white px-3 text-sm" value={employeeStatus} onChange={(event) => setEmployeeStatus(event.target.value)}>
+      <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[minmax(12rem,1fr)_repeat(3,minmax(0,12rem))_auto] [&>button]:h-11">
+        <input className="h-11 min-w-0 rounded-xl bg-white border border-mis-control px-3 py-2 text-sm" placeholder={a.text('بحث بالموظف', 'Search employee')} value={search} onChange={(event) => setSearch(event.target.value)} />
+        <ProfessionalSelect aria-label={a.text('حالة الموظف', 'Employee Status')} className="min-h-11 min-w-0 rounded-xl border border-mis-control bg-white px-3 text-sm" value={employeeStatus} onChange={(event) => setEmployeeStatus(event.target.value)}>
           <option value="">{a.text('كل حالات الموظف', 'All Employee Statuses')}</option>
           {statusOptions.map((value) => <option key={value} value={value}>{employeeStatusLabel(value)}</option>)}
         </ProfessionalSelect>
-        <ProfessionalSelect aria-label={a.text('حالة الصرف', 'Payment Status')} className="min-h-11 min-w-[12rem] rounded-xl border border-mis-control bg-white px-3 text-sm" value={status} onChange={(event) => setStatus(event.target.value)}>
+        <ProfessionalSelect aria-label={a.text('حالة الصرف', 'Payment Status')} className="min-h-11 min-w-0 rounded-xl border border-mis-control bg-white px-3 text-sm" value={status} onChange={(event) => setStatus(event.target.value)}>
           <option value="">{a.text('كل حالات الصرف', 'All Payment Statuses')}</option>
           {['READY', 'PAID', 'NOT_PAYABLE'].map((value) => <option key={value} value={value}>{a.status(value)}</option>)}
         </ProfessionalSelect>
-        <ProfessionalSelect className="min-h-11 min-w-[14rem] rounded-xl border border-mis-control bg-white px-3 text-sm" value={periodId} onChange={(event) => setPeriodId(event.target.value)}>
+        <ProfessionalSelect className="min-h-11 min-w-0 rounded-xl border border-mis-control bg-white px-3 text-sm" value={periodId} onChange={(event) => setPeriodId(event.target.value)}>
           <option value="">{a.text('اختر الفترة', 'Select period')}</option>
           {periods.map((period) => <option key={period.id} value={period.id}>{a.monthLabel(period.year, period.month)} · {a.number(period.employeeCount)}</option>)}
         </ProfessionalSelect>
@@ -220,12 +221,12 @@ ${selected.notes ?? ''}` : '';
         />
       ) : (
         <div className="overflow-hidden rounded-2xl border border-mis-border bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[72rem] text-sm">
+          <div className="salary-table overflow-x-auto">
+            <table className="w-full text-sm">
               <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="px-3 py-3 text-start">
-                    <input aria-label={a.text('تحديد كل الموظفين المعروضين', 'Select all listed employees')} checked={selectableRows.length > 0 && selectableRows.every((row) => selectedIds.includes(row.id))} disabled={!selectableRows.length} onChange={(event) => setSelectedIds(event.target.checked ? selectableRows.map((row) => row.id) : [])} type="checkbox" />
+                    <span className="salary-select-label">{a.text('تحديد كل الموظفين المعروضين', 'Select all listed employees')}</span><input aria-label={a.text('تحديد كل الموظفين المعروضين', 'Select all listed employees')} checked={selectableRows.length > 0 && selectableRows.every((row) => selectedIds.includes(row.id))} disabled={!selectableRows.length} onChange={(event) => setSelectedIds(event.target.checked ? selectableRows.map((row) => row.id) : [])} type="checkbox" />
                   </th>
                   <th className="px-3 py-3 text-start">{a.text('رقم الموظف', 'Employee Number')}</th>
                   <th className="px-3 py-3 text-start">{a.text('الموظف', 'Employee')}</th>
@@ -244,21 +245,21 @@ ${selected.notes ?? ''}` : '';
                       <input aria-label={`${a.text('تحديد', 'Select')} ${row.employeeName}`} checked={selectedIds.includes(row.id)} disabled={row.status === 'PAID' || row.status === 'CANCELLED'} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, row.id] : current.filter((id) => id !== row.id))} type="checkbox" />
                     </td>
                     <td className="px-3 py-2 font-mono text-xs">{row.employeeNumber}</td>
-                    <td className="px-3 py-2 font-semibold text-mis-navy">{row.employeeName}</td>
+                    <td className="min-w-32 max-w-64 px-3 py-2 font-semibold leading-6 text-mis-navy [overflow-wrap:break-word]">{row.employeeName}</td>
                     <td className="px-3 py-2 text-slate-600">{row.departmentName ?? '—'}</td>
-                    <td className="px-3 py-2 text-end" data-bidi="ltr">{a.money(row.basicSalary)}</td>
-                    <td className="px-3 py-2 text-end font-bold" data-bidi="ltr">{a.money(row.netSalary)}</td>
+                    <td className="px-3 py-2 text-end" data-label={a.text('الراتب الأساسي', 'Basic Salary')} data-bidi="ltr">{a.money(row.basicSalary)}</td>
+                    <td className="px-3 py-2 text-end font-bold" data-label={a.text('صافي الراتب', 'Net Salary')} data-bidi="ltr">{a.money(row.netSalary)}</td>
                     <td className="px-3 py-2">
-                      <div className="flex min-w-[14rem] items-center gap-2">
+                      <div className="flex w-max items-center gap-2 [&>span]:shrink-0">
                         <AccountingStatus value={row.employeePayrollStatus} />
-                        <ProfessionalSelect aria-label={`${a.text('حالة الموظف', 'Employee Status')} ${row.employeeName}`} className="min-h-9 min-w-[10rem] rounded-lg border border-mis-control bg-white px-2 text-xs" disabled={row.status === 'PAID' || row.status === 'CANCELLED'} value={row.employeePayrollStatus} onChange={(event) => beginStatusChange([row.id], event.target.value)}>
+                        <ProfessionalSelect aria-label={`${a.text('حالة الموظف', 'Employee Status')} ${row.employeeName}`} className="min-h-9 w-32 rounded-lg border border-mis-control bg-white px-2 text-xs" disabled={row.status === 'PAID' || row.status === 'CANCELLED'} value={row.employeePayrollStatus} onChange={(event) => beginStatusChange([row.id], event.target.value)}>
                           {statusOptions.map((value) => <option key={value} value={value}>{employeeStatusLabel(value)}</option>)}
                         </ProfessionalSelect>
                       </div>
                     </td>
                     <td className="px-3 py-2"><AccountingStatus value={row.paymentStatus} /></td>
-                    <td className="px-3 py-2 text-end">
-                      <Button fullWidth={false} leftIcon={<WalletCards className="h-4 w-4" />} onClick={() => setSelected(row)} size="sm" variant="ghost">{a.text('تفاصيل', 'Details')}</Button>
+                    <td className="px-3 py-2 text-start">
+                      <Button className="min-w-max whitespace-nowrap px-2" fullWidth={false} leftIcon={<WalletCards className="h-4 w-4" />} onClick={() => setSelected(row)} size="sm" variant="ghost">{a.text('تفاصيل', 'Details')}</Button>
                     </td>
                   </tr>
                 ))}
