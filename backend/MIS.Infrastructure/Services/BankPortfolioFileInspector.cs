@@ -64,15 +64,20 @@ internal static class BankPortfolioFileInspector
         do
         {
             token.ThrowIfCancellationRequested();
-            if (CollectionImportParser.IsInstructionSheet(reader.Name)) continue;
-            var first = reader.Read();
-            if (!first) continue;
-            ValidateColumnCount(reader.FieldCount);
+            if (CollectionImportParser.IsCollectionReferenceSheet(reader.Name)) continue;
+            var hasHeader = false;
             while (reader.Read())
             {
                 token.ThrowIfCancellationRequested();
-                var populated = Enumerable.Range(0, reader.FieldCount).Any(index => !string.IsNullOrWhiteSpace(reader.GetValue(index)?.ToString()));
-                if (!populated) continue;
+                var last = reader.FieldCount - 1;
+                while (last >= 0 && string.IsNullOrWhiteSpace(reader.GetValue(last)?.ToString())) last--;
+                if (last < 0) continue;
+                ValidateColumnCount(last + 1);
+                if (!hasHeader)
+                {
+                    hasHeader = true;
+                    continue;
+                }
                 if (++count > MaximumRows) throw new HrValidationException($"Portfolio files cannot exceed {MaximumRows:N0} data rows.");
             }
         } while (reader.NextResult());

@@ -109,6 +109,15 @@ internal static class CollectionFileRowMapper
 
     public static string Serialize(IReadOnlyDictionary<string, string> values) => JsonSerializer.Serialize(values, JsonOptions);
 
+    public static string Serialize(ParsedCollectionRow row)
+    {
+        var values = row.OriginalValues.ToDictionary(
+            entry => entry.Key.Equals("_sheet", StringComparison.OrdinalIgnoreCase) ? "sheet" : entry.Key,
+            entry => entry.Value, StringComparer.OrdinalIgnoreCase);
+        if (row.Values.TryGetValue("_sheet", out var sheet)) values["_sheet"] = sheet;
+        return JsonSerializer.Serialize(values, JsonOptions);
+    }
+
     public const string AddressJoinMarker = " — ";
 
     public static (string? Primary, string? Secondary) SeparateAddresses(string? primary, string? secondary)
@@ -144,7 +153,7 @@ internal static class CollectionFileRowMapper
     public static bool IsKnownColumn(string? header)
     {
         var key = CollectionImportParser.NormalizeHeader(header);
-        if (string.IsNullOrWhiteSpace(key) || key is "_sheet") return true;
+        if (string.IsNullOrWhiteSpace(key) || string.Equals(header, "_sheet", StringComparison.OrdinalIgnoreCase)) return true;
         return KnownHeaders.Contains(key);
     }
 
@@ -153,8 +162,9 @@ internal static class CollectionFileRowMapper
         var sourceHeaders = headers.ToArray();
         return ImportColumnMappings.Select(mapping =>
         {
-            var source = sourceHeaders.FirstOrDefault(header =>
-                mapping.Aliases.Contains(CollectionImportParser.NormalizeHeader(header), StringComparer.OrdinalIgnoreCase));
+            var source = mapping.Aliases.Select(alias => sourceHeaders.FirstOrDefault(header =>
+                CollectionImportParser.NormalizeHeader(header) == CollectionImportParser.NormalizeHeader(alias)))
+                .FirstOrDefault(header => header is not null);
             return source is null ? null : new BankPortfolioImportColumnMappingDto(mapping.Field, source);
         }).Where(mapping => mapping is not null).Cast<BankPortfolioImportColumnMappingDto>().ToArray();
     }
@@ -173,14 +183,20 @@ internal static class CollectionFileRowMapper
     public static IReadOnlyDictionary<string, string> ExtraFields(IReadOnlyDictionary<string, string>? values)
     {
         if (values is null || values.Count == 0) return new Dictionary<string, string>();
+        var populated = values.Where(item => !string.IsNullOrWhiteSpace(item.Value))
+            .Select(item => CollectionImportParser.NormalizeHeader(item.Key)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string[][] alternativeGroups = [Columns.Bucket, Columns.Overdue, Columns.Mobile1, Columns.Keep];
+        var alternatives = alternativeGroups.SelectMany(group => group.Where(populated.Contains).Skip(1))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         return values
-            .Where(item => !IsKnownColumn(item.Key) && !string.IsNullOrWhiteSpace(item.Value))
+            .Where(item => (!IsKnownColumn(item.Key) || alternatives.Contains(CollectionImportParser.NormalizeHeader(item.Key)))
+                && !string.IsNullOrWhiteSpace(item.Value))
             .ToDictionary(item => item.Key, item => item.Value.Trim(), StringComparer.OrdinalIgnoreCase);
     }
 
     public static (string? SheetName, IReadOnlyDictionary<string, string> ExtraFields) DescribeExtras(string? json)
     {
-        var values = Deserialize(json);
+        var values = Deserialize(json, preserveHeaders: true);
         if (values is null) return (null, new Dictionary<string, string>());
         values.TryGetValue("_sheet", out var sheet);
         return (string.IsNullOrWhiteSpace(sheet) ? null : sheet, ExtraFields(values));
@@ -188,7 +204,7 @@ internal static class CollectionFileRowMapper
 
     private static readonly HashSet<string> KnownHeaders = Columns.All.Select(CollectionImportParser.NormalizeHeader).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-    public static Dictionary<string, string>? Deserialize(string? json)
+    public static Dictionary<string, string>? Deserialize(string? json, bool preserveHeaders = false)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
@@ -198,7 +214,7 @@ internal static class CollectionFileRowMapper
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var property in document.RootElement.EnumerateObject())
             {
-                var key = CollectionImportParser.NormalizeHeader(property.Name);
+                var key = preserveHeaders ? property.Name : CollectionImportParser.NormalizeHeader(property.Name);
                 if (key.Length == 0) continue;
                 values[key] = property.Value.ValueKind switch
                 {

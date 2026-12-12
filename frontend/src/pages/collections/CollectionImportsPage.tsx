@@ -6,11 +6,15 @@ import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { ErrorState } from '../../components/common/ErrorState';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { PageHeader } from '../../components/common/PageHeader';
-import { ExcelDropzone, ExcelPreviewToolbar, ExtraFieldsPanel, importCopy, rememberExtraColumns } from '../../features/import';
+import { ExcelDropzone, ExcelPreviewToolbar, importCopy, rememberExtraColumns } from '../../features/import';
+import { ExtraFieldsDisclosure } from '../../features/import/ExtraFieldsDisclosure';
 import { CollectionStatus, KpiCard, useCollectionFormat } from '../../features/collections/components/CollectionsUi';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
 import { collectionsService } from '../../features/collections/services/collectionsService';
 import type { ClientCard, ImportBatch, ImportPreview, PagedResult, PortfolioLookup } from '../../features/collections/types/collections';
+import { getApiErrorMessage } from '../../services/apiClient';
+
+const previewPageSize = 100;
 
 export function CollectionImportsPage() {
   const { language, ct } = useCollectionsLocalization();
@@ -39,7 +43,7 @@ export function CollectionImportsPage() {
       await collectionsService.deleteImport(removal.id);
       if (preview?.batch.id === removal.id) setPreview(undefined);
       setRemoval(undefined);
-      loadHistory();
+      await loadHistory();
     } catch {
       setError(ct('deleteFailed'));
       setRemoval(undefined);
@@ -56,7 +60,7 @@ export function CollectionImportsPage() {
         setPortfolios(p);
         setHistory(h);
         if (c.items[0]) setOrganizationId((current) => current || c.items[0].id);
-        const firstBook = p.find((item) => !c.items[0] || item.organizationId === c.items[0].id) ?? p[0];
+        const firstBook = p.find((item) => item.organizationId === c.items[0]?.id);
         if (firstBook) setPortfolioId((current) => current || firstBook.id);
       })
       .catch(() => setError(ct('loadError')));
@@ -72,14 +76,29 @@ export function CollectionImportsPage() {
     }
     setSaving(true);
     setError('');
+    setPreview(undefined);
+    setExcludedRows([]);
+    setSelectedRows([]);
     try {
       const batch = await collectionsService.uploadImport(orgId, bookId, target);
-      setPreview(await collectionsService.importPreview(batch.id, { pageSize: 100 }));
-      setExcludedRows([]);
+      setPreview(await collectionsService.importPreview(batch.id, { pageSize: previewPageSize }));
+      await loadHistory();
+    } catch (cause) {
+      setError(getApiErrorMessage(cause, ct('saveError')));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openPreview = async (id: string, page = 1, reset = false) => {
+    setSaving(true);
+    setError('');
+    try {
+      setPreview(await collectionsService.importPreview(id, { page, pageSize: previewPageSize }));
       setSelectedRows([]);
-      loadHistory();
-    } catch {
-      setError(ct('saveError'));
+      if (reset) setExcludedRows([]);
+    } catch (cause) {
+      setError(getApiErrorMessage(cause, ct('loadError')));
     } finally {
       setSaving(false);
     }
@@ -92,17 +111,19 @@ export function CollectionImportsPage() {
       const extras = preview.rows.items.flatMap((row) => Object.keys(row.extraFields ?? {}));
       rememberExtraColumns('collections', extras);
       const batch = await collectionsService.confirmImport(preview.batch.id, undefined, excludedRows);
-      setPreview(await collectionsService.importPreview(batch.id, { pageSize: 100 }));
+      setPreview({ ...preview, batch });
       setConfirmOpen(false);
-      loadHistory();
-    } catch {
-      setError(ct('saveError'));
+      await loadHistory();
+    } catch (cause) {
+      setConfirmOpen(false);
+      setError(getApiErrorMessage(cause, ct('saveError')));
     } finally {
       setSaving(false);
     }
   };
 
-  const readyCount = preview?.rows.items.filter((row) => row.isValid && !excludedRows.includes(row.rowNumber)).length ?? 0;
+  const readyCount = (preview?.batch.validRows ?? 0) - excludedRows.length;
+  const extraLabel = ar ? 'أعمدة إضافية' : 'Extra columns';
 
   return (
     <div>
@@ -110,13 +131,17 @@ export function CollectionImportsPage() {
       <section className="rounded-2xl border border-mis-border bg-white p-4 sm:p-6">
         <div className="grid min-w-0 items-end gap-4 sm:grid-cols-2">
           <Field label={ct('selectClient')}>
-            <ProfessionalSelect required className="field" value={organizationId} onChange={(e) => setOrganizationId(e.target.value)}>
+            <ProfessionalSelect required disabled={saving} className="field" value={organizationId} onChange={(e) => {
+              const clientId = e.target.value;
+              setOrganizationId(clientId);
+              setPortfolioId(portfolios.find((item) => item.organizationId === clientId)?.id ?? '');
+            }}>
               <option value="">—</option>
               {clients.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </ProfessionalSelect>
           </Field>
           <Field label={ct('selectPortfolio')}>
-            <ProfessionalSelect required className="field" value={portfolioId} onChange={(e) => setPortfolioId(e.target.value)}>
+            <ProfessionalSelect required disabled={saving} className="field" value={portfolioId} onChange={(e) => setPortfolioId(e.target.value)}>
               <option value="">—</option>
               {portfolios.filter((x) => !organizationId || x.organizationId === organizationId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </ProfessionalSelect>
@@ -124,6 +149,7 @@ export function CollectionImportsPage() {
         </div>
         <div className="mt-5">
           <ExcelDropzone arabic={ar} busy={saving} file={file} label={ct('file')} onFile={(next) => { if (next) void upload(next); else { setFile(null); setPreview(undefined); } }} />
+          {file && !preview && !saving ? <Button className="mt-3" disabled={!organizationId || !portfolioId} fullWidth={false} onClick={() => void upload()} type="button">{ct('uploadFile')}</Button> : null}
         </div>
         {error ? <p className="mt-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{error}</p> : null}
       </section>
@@ -134,7 +160,7 @@ export function CollectionImportsPage() {
             <KpiCard label={ct('validRows')} value={f.number(preview.batch.validRows)} accent="green" />
             <KpiCard label={ct('invalidRows')} value={f.number(preview.batch.invalidRows)} accent={preview.batch.invalidRows ? 'red' : 'blue'} />
           </div>
-          <div className="mt-4">
+          {preview.batch.status === 'PREVIEW_READY' ? <div className="mt-4">
             <ExcelPreviewToolbar
               arabic={ar}
               excludedCount={excludedRows.length}
@@ -143,7 +169,7 @@ export function CollectionImportsPage() {
               readyCount={readyCount}
               selectedCount={selectedRows.length}
             />
-          </div>
+          </div> : null}
           <div className="mt-5 overflow-hidden rounded-2xl border border-mis-border bg-white">
             <header className="flex flex-wrap items-center gap-3 border-b border-mis-border px-5 py-4">
               <h2 className="font-bold text-mis-navy">{ct('preview')} — {preview.batch.fileName}</h2>
@@ -156,12 +182,12 @@ export function CollectionImportsPage() {
             <div className="max-h-[500px] overflow-auto">
               <table className="w-full min-w-[48rem] text-sm">
                 <thead className="sticky top-0 bg-slate-50">
-                  <tr>{['', ct('row'), ct('accountReference'), ct('customer'), ct('balance'), ct('overdue'), 'DPD', ct('status'), ct('errors')].map((x) => <th key={x} className="px-4 py-3 text-start text-xs text-slate-500">{x}</th>)}</tr>
+                  <tr>{['', ct('row'), ct('accountReference'), ct('customer'), ct('balance'), ct('overdue'), 'DPD', ct('status'), ct('errors'), extraLabel].map((x) => <th key={x} className="px-4 py-3 text-start text-xs text-slate-500">{x}</th>)}</tr>
                 </thead>
                 <tbody className="divide-y divide-mis-border">
                   {preview.rows.items.map((x) => (
                     <tr className={excludedRows.includes(x.rowNumber) ? 'bg-slate-100 opacity-60' : undefined} key={x.id}>
-                      <td className="px-4 py-3"><input checked={selectedRows.includes(x.rowNumber)} onChange={() => setSelectedRows((current) => current.includes(x.rowNumber) ? current.filter((item) => item !== x.rowNumber) : [...current, x.rowNumber])} type="checkbox" /></td>
+                      <td className="px-4 py-3">{preview.batch.status === 'PREVIEW_READY' && x.isValid ? <input aria-label={`${ct('row')} ${x.rowNumber}`} checked={selectedRows.includes(x.rowNumber)} disabled={saving} onChange={() => setSelectedRows((current) => current.includes(x.rowNumber) ? current.filter((item) => item !== x.rowNumber) : [...current, x.rowNumber])} type="checkbox" /> : null}</td>
                       <td className="px-4 py-3" data-bidi="ltr">{x.rowNumber}{x.sheetName ? <p className="text-xs text-mis-muted">{x.sheetName}</p> : null}</td>
                       <td className="px-4 py-3" data-bidi="ltr">{x.accountReference}</td>
                       <td className="px-4 py-3"><p>{x.customerName}</p><p className="text-xs text-slate-500">{x.customerCode}</p></td>
@@ -170,14 +196,17 @@ export function CollectionImportsPage() {
                       <td className="px-4 py-3" data-bidi="ltr">{x.daysPastDue ?? '—'}</td>
                       <td className="px-4 py-3"><CollectionStatus value={x.isValid ? 'APPROVED' : 'REJECTED'} /></td>
                       <td className="max-w-xs px-4 py-3 text-xs text-rose-700">{x.errors.join(' · ')}</td>
+                      <td className="px-4 py-3"><ExtraFieldsDisclosure arabic={ar} fields={x.extraFields} /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
-          <div className="mt-5">
-            <ExtraFieldsPanel arabic={ar} fields={[...new Set(preview.rows.items.flatMap((row) => Object.entries(row.extraFields ?? {})))] } />
+            {preview.rows.totalPages > 1 ? <div className="flex flex-wrap items-center justify-end gap-3 border-t border-mis-border p-4 text-sm">
+              <Button disabled={saving || preview.rows.page <= 1} fullWidth={false} onClick={() => void openPreview(preview.batch.id, preview.rows.page - 1)} type="button">{ct('previousPage')}</Button>
+              <span>{f.number(preview.rows.page)} / {f.number(preview.rows.totalPages)}</span>
+              <Button disabled={saving || preview.rows.page >= preview.rows.totalPages} fullWidth={false} onClick={() => void openPreview(preview.batch.id, preview.rows.page + 1)} type="button">{ct('nextPage')}</Button>
+            </div> : null}
           </div>
         </section>
       ) : null}
@@ -187,7 +216,7 @@ export function CollectionImportsPage() {
           <div className="grid gap-4">
             {history.items.map((x) => (
               <div key={x.id} className="flex flex-wrap items-center gap-4 rounded-2xl border border-mis-border bg-white p-5 hover:border-mis-sky">
-                <button type="button" onClick={async () => setPreview(await collectionsService.importPreview(x.id, { pageSize: 100 }))} className="flex min-w-0 flex-1 items-center gap-4 text-start">
+                <button type="button" disabled={saving} onClick={() => void openPreview(x.id, 1, true)} className="flex min-w-0 flex-1 items-center gap-4 text-start">
                   <FileSpreadsheet className="h-7 w-7 shrink-0 text-mis-primary" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold text-mis-navy">{x.fileName}</p>

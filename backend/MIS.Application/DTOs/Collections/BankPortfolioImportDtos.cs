@@ -38,7 +38,9 @@ public sealed record BankPortfolioImportPreviewRowDto(
     string? CardNumber = null,
     string? Bucket = null,
     string? ImportStatus = null,
-    decimal? TotalDues = null);
+    decimal? TotalDues = null,
+    string? SheetName = null,
+    IReadOnlyDictionary<string, string>? ExtraFields = null);
 
 public sealed record BankPortfolioImportConfirmResultDto(
     BankPortfolioImportDto Import,

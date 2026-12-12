@@ -1,3 +1,4 @@
+import { ExtraFieldsDisclosure } from '../../features/import/ExtraFieldsDisclosure';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '../../components/common/Button';
 import { Modal } from '../../components/common/Modal';
@@ -97,7 +98,7 @@ export function BankPortfolioUploadModal({ bankId, bankName, open, onClose, onIm
       title={ct('uploadPortfolioFile')}
       footer={stage === 'review' ? <>
         <Button fullWidth={false} disabled={confirming} onClick={onClose} variant="outline">{ct('cancel')}</Button>
-        <Button fullWidth={false} disabled={loadingPreview || !candidate} isLoading={confirming} onClick={() => void confirm()}>{ct('confirmImportPortfolio')}</Button>
+        <Button fullWidth={false} disabled={loadingPreview || !preview || preview.readyRows + preview.existingRows === 0} isLoading={confirming} onClick={() => void confirm()}>{ct('confirmImportPortfolio')}</Button>
       </> : stage === 'success' ? <Button fullWidth={false} onClick={onClose}>{ct('cancel')}</Button> : undefined}
     >
       {stage === 'upload' ? (
@@ -131,7 +132,7 @@ export function BankPortfolioUploadModal({ bankId, bankName, open, onClose, onIm
                   <tbody className="divide-y divide-mis-border">
                     {preview.rows.map((row) => (
                       <tr key={row.rowNumber}>
-                        <td className="px-3 py-2" data-bidi="ltr">{row.rowNumber}</td>
+                        <td className="px-3 py-2" data-bidi="ltr">{row.rowNumber}{row.sheetName ? <p className="text-xs text-slate-500">{row.sheetName}</p> : null}<ExtraFieldsDisclosure arabic={language === 'ar'} fields={row.extraFields} /></td>
                         <td className="px-3 py-2">{row.customerName ?? '—'}</td>
                         <td className="px-3 py-2" data-bidi="ltr">{row.nationalId ?? '—'}</td>
                         <td className="px-3 py-2" data-bidi="ltr">{row.accountReference ?? '—'}</td>

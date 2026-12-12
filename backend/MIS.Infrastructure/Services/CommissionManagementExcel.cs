@@ -40,8 +40,24 @@ public sealed partial class CommissionManagementService
         using var workbook = ReadImportWorkbook(bytes);
         var sheet = workbook.Worksheets.FirstOrDefault(x => Normalize(x.Name) == Normalize("حساب العمولات") || x.Name == "Commissions") ?? workbook.Worksheet(1);
         var end = sheet.LastRowUsed()?.RowNumber() ?? 0;
-        Require(end <= 5002, "حد الاستيراد 5000 سطر", "Import is limited to 5,000 rows");
-        for (var col = 1; col <= 16; col++) Require(Normalize(sheet.Cell(1, col).GetString()) == Normalize(ArabicHeaders[col - 1]) || Normalize(sheet.Cell(1, col).GetString()) == Normalize(EnglishHeaders[col - 1]) || col == 7 && Normalize(sheet.Cell(1, col).GetString()) == "bkt", "ترتيب الأعمدة لا يطابق النموذج", "The original 16-column header order is required");
+        int[] required = [1, 2, 4, 5, 7, 9];
+        var aliases = ArabicHeaders.Concat(EnglishHeaders).Select((label, index) => (Label: Normalize(label), Column: index % 16 + 1))
+            .GroupBy(item => item.Label).ToDictionary(group => group.Key, group => group.First().Column);
+        var header = Enumerable.Range(1, Math.Min(end, 25)).Select(number => new
+        {
+            Number = number,
+            Columns = sheet.Row(number).CellsUsed()
+                .Where(cell => !cell.HasFormula && cell.DataType == XLDataType.Text)
+                .Select(cell => (Position: cell.Address.ColumnNumber, Field: aliases.GetValueOrDefault(Normalize(cell.GetString()))))
+                .Where(cell => cell.Field > 0)
+                .ToLookup(cell => cell.Field, cell => cell.Position)
+        }).FirstOrDefault(row => required.All(row.Columns.Contains));
+        if (header is null) throw new HrValidationException("الأعمدة المطلوبة هي التاريخ والاسم والبنك والشهر وBKT ومبلغ التحصيل / Required columns: Date, Name, Bank, Month, Bucket, Collection Amount");
+        Require(header.Columns.All(column => column.Count() == 1), "يوجد عنوان عمود متكرر في ملف العمولات", "The commission workbook contains duplicate recognized headers");
+        Require(end - header.Number <= 5001, "حد الاستيراد 5000 سطر", "Import is limited to 5,000 rows");
+        IXLCell? Cell(int row, int field) => header.Columns.Contains(field) ? sheet.Cell(row, header.Columns[field].Single()) : null;
+        decimal? Amount(int row, int field, bool percentage = false) =>
+            Cell(row, field) is { } cell ? Number(cell, percentage) : null;
         var employees = await db.Employees.AsNoTracking().ToArrayAsync(ct); var banks = await db.CollectionClientOrganizations.AsNoTracking().ToArrayAsync(ct);
         var result = new List<CommissionImportRow>(); var groupRows = new List<int>();
         string name = "", bankName = ""; DateOnly? date = null; int month = 0;
@@ -58,13 +74,13 @@ public sealed partial class CommissionManagementService
                 Require(bankMatches.Length == 1 && date.HasValue && month is >= 1 and <= 12, "البنك أو التاريخ أو الشهر غير صحيح", "Invalid bank, date or commission month");
                 decimal Adjustment(int col)
                 {
-                    var amounts = groupRows.Select(r => Number(sheet.Cell(r, col)) ?? 0).Where(x => x != 0).ToArray();
+                    var amounts = groupRows.Select(r => Amount(r, col) ?? 0).Where(x => x != 0).ToArray();
                     Require(amounts.Length <= 1, "التسويات تتكرر عبر سطور BKT؛ ضع القيمة مرة واحدة", "Adjustments must appear once per employee group, not on multiple BKT lines");
                     return amounts.SingleOrDefault();
                 }
                 advanceAmount = Adjustment(13);
                 if (advanceAmount != 0) errors.Add("السلف المستوردة تحتاج ربطًا بسلفة عمولة محددة / Link the imported deduction to an explicitly classified commission advance");
-                var lines = groupRows.Select(r => new CommissionLineInput(sheet.Cell(r, 7).GetString().Trim(), Number(sheet.Cell(r, 9)) ?? 0)).ToArray();
+                var lines = groupRows.Select(r => new CommissionLineInput(Cell(r, 7)!.GetString().Trim(), Amount(r, 9) ?? 0)).ToArray();
                 input = new(Guid.NewGuid(), matches[0].Id, bankMatches[0].Id, category, date!.Value, year, month, lines, Adjustment(12), Adjustment(14));
                 preview = await PreviewAsync(input, ct); input = input with { PreviewHash = preview.Hash };
                 for (var i = 0; i < groupRows.Count; i++)
@@ -72,15 +88,15 @@ public sealed partial class CommissionManagementService
                     var r = groupRows[i]; var line = preview.Lines[i];
                     foreach (var pair in new[] { (6, (decimal?)line.Company), (8, line.FlatTarget), (10, (decimal?)line.Rate) })
                     {
-                        var supplied = Number(sheet.Cell(r, pair.Item1), true);
+                        var supplied = Amount(r, pair.Item1, true);
                         if (supplied.HasValue && supplied != pair.Item2) errors.Add($"{r}: النسبة تختلف عن القاعدة / Percentage differs from the effective rule (column {pair.Item1})");
                     }
-                    var suppliedGross = Number(sheet.Cell(r, 11));
+                    var suppliedGross = Amount(r, 11);
                     if (suppliedGross.HasValue && Math.Abs(suppliedGross.Value - line.Gross) > .01m) errors.Add($"{r}: مبلغ العمولة مختلف / Commission amount differs from recalculation");
                 }
                 foreach (var (col, expected) in new[] { (15, preview.Tax), (16, preview.Net - advanceAmount) })
                 {
-                    var supplied = groupRows.Select(r => Number(sheet.Cell(r, col))).Where(x => x.HasValue).ToArray();
+                    var supplied = groupRows.Select(r => Amount(r, col)).Where(x => x.HasValue).ToArray();
                     if (supplied.Length > 0 && Math.Abs(supplied.Sum(x => x!.Value) - expected) > .02m)
                         errors.Add($"{first}: الإجمالي مختلف / Group total differs from recalculation (column {col})");
                 }
@@ -90,17 +106,19 @@ public sealed partial class CommissionManagementService
             catch (Exception e) when (e is HrValidationException or ArgumentException or FormatException) { errors.Add(e.Message); }
             result.Add(new(first, input, preview, errors.ToArray(), duplicate, advanceAmount)); groupRows.Clear();
         }
-        for (var row = 2; row <= end; row++)
+        for (var row = header.Number + 1; row <= end; row++)
         {
-            var amountCell = sheet.Cell(row, 9);
-            if (Normalize(sheet.Cell(row, 2).GetString()) is "total" or "الاجمالي") { await Flush(); continue; }
+            var amountCell = Cell(row, 9)!;
+            var nameCell = Cell(row, 2)!;
+            if (Normalize(nameCell.GetString()) is "total" or "الاجمالي") { await Flush(); continue; }
             if (amountCell.HasFormula && amountCell.FormulaA1.Contains("SUM(", StringComparison.OrdinalIgnoreCase)) { await Flush(); continue; }
             if (amountCell.IsEmpty()) continue; // Blank/template and explanatory rows have no collection amount.
-            if (!sheet.Cell(row, 2).IsEmpty())
+            if (!nameCell.IsEmpty())
             {
-                await Flush(); name = sheet.Cell(row, 2).GetString().Trim(); bankName = sheet.Cell(row, 4).GetString().Trim();
-                date = sheet.Cell(row, 1).TryGetValue<DateTime>(out var d) ? DateOnly.FromDateTime(d) : DateOnly.TryParse(sheet.Cell(row, 1).GetString(), CultureInfo.GetCultureInfo("en-GB"), DateTimeStyles.None, out var parsed) ? parsed : null;
-                month = int.TryParse(sheet.Cell(row, 5).GetString(), out var m) ? m : 0;
+                await Flush(); name = nameCell.GetString().Trim(); bankName = Cell(row, 4)!.GetString().Trim();
+                var dateCell = Cell(row, 1)!;
+                date = dateCell.TryGetValue<DateTime>(out var d) ? DateOnly.FromDateTime(d) : DateOnly.TryParse(dateCell.GetString(), CultureInfo.GetCultureInfo("en-GB"), DateTimeStyles.None, out var parsed) ? parsed : null;
+                month = int.TryParse(Cell(row, 5)!.GetString(), out var m) ? m : 0;
             }
             groupRows.Add(row);
         }

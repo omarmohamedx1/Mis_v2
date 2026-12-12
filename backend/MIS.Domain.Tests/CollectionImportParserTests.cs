@@ -74,4 +74,36 @@ public sealed class CollectionImportParserTests
         Assert.Equal(250.50m, mapped.Outstanding);
         Assert.Empty(CollectionFileRowMapper.MissingRequiredImportColumns(row.OriginalValues.Keys));
     }
+
+    [Fact]
+    public async Task CollectionWorkbookReadsEachLayoutAndKeepsOriginalExtraColumns()
+    {
+        using var workbook = new XLWorkbook();
+        var reference = workbook.AddWorksheet("Drop");
+        reference.Cell("A1").Value = "Settings";
+        reference.Cell("A2").Value = "Reference value";
+
+        var active = workbook.AddWorksheet("Domain Active");
+        active.Cell("A1").Value = "Monthly data";
+        active.Cell("A3").InsertData(new[] { new[] { "Case", "", "Customer Name", "Current BKT", "Current Balance", "BKT 1 dues", "BKT-1 dues" } });
+        active.Cell("A4").InsertData(new[] { new[] { "0001", "Unnamed value", "Example", "BKT1", "123.45", "12", "34", "Trailing value" } });
+
+        var writtenOff = workbook.AddWorksheet("W.O");
+        writtenOff.Cell("A1").InsertData(new[] { new[] { "Current Balance", "NID", "Customer Name", "Card Number", "DPD", "Region Code" } });
+        writtenOff.Cell("A2").InsertData(new[] { new[] { "987.65", "", "Example 2", "0002", "90", "WEST" } });
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+
+        var rows = (await CollectionImportParser.ParseAsync(stream, ".xlsx", default, collectionLayout: true)).ToArray();
+        Assert.Equal(2, rows.Length);
+        Assert.Equal("0001", CollectionFileRowMapper.Read(rows[0]).Account);
+        Assert.Equal(987.65m, CollectionFileRowMapper.Read(rows[1]).Outstanding);
+        var (sheet, extra) = CollectionFileRowMapper.DescribeExtras(CollectionFileRowMapper.Serialize(rows[0]));
+        Assert.Equal("Domain Active", sheet);
+        Assert.Equal("Unnamed value", extra["Column 2"]);
+        Assert.Equal("12", extra["BKT 1 dues"]);
+        Assert.Equal("34", extra["BKT-1 dues (2)"]);
+        Assert.Equal("Trailing value", extra["Column 8"]);
+        Assert.Equal("WEST", rows[1].OriginalValues["Region Code"]);
+    }
 }

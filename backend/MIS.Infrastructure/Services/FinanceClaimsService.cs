@@ -455,7 +455,7 @@ public sealed class FinanceClaimsService(
             throw new HrConflictException("This exact workbook has already been previewed or imported.");
         buffer.Position = 0;
         List<ParsedClaimRow> parsed;
-        try { parsed = ParseWorkbook(buffer); }
+        try { parsed = ParseWorkbook(buffer, token); }
         catch (Exception ex) when (ex is not OperationCanceledException and not HrException)
         {
             throw new HrValidationException("The Claims workbook could not be read. Verify its format and column headers.");
@@ -582,41 +582,49 @@ public sealed class FinanceClaimsService(
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    private static List<ParsedClaimRow> ParseWorkbook(Stream stream)
+    private static List<ParsedClaimRow> ParseWorkbook(Stream stream, CancellationToken token)
     {
         using var reader = ExcelReaderFactory.CreateReader(stream);
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var parsed = new List<ParsedClaimRow>();
         var headersRead = false;
-        var rowNumber = 0;
+        string[] bankHeaders = ["Bank Name", "Bank / Installment Company", "Bank / Finance Company",
+            "Installment Company", "Finance Company", "Organization", "Organization Name", "Company", "Company Name",
+            "البنك / شركة التقسيط", "البنك", "شركة التقسيط"];
+        string[] typeHeaders = ["The type of Claim", "Type of Claim", "Claim Type", "نوع المطالبة"];
+        string[] dateHeaders = ["Date of claim", "Claim Date", "تاريخ المطالبة"];
+        string[] amountHeaders = ["total claim without vat", "Amount without VAT", "المبلغ بدون ضريبة"];
+        int Column(string[] names) => names.Select(NormalizeHeader).Select(name => columns.GetValueOrDefault(name, -1))
+            .FirstOrDefault(index => index >= 0, -1);
         do
         {
+            if (CollectionImportParser.IsInstructionSheet(reader.Name)) continue;
+            var rowNumber = 0;
+            var inspected = 0;
             while (reader.Read())
             {
+                token.ThrowIfCancellationRequested();
                 rowNumber++;
+                if (Enumerable.Range(0, reader.FieldCount).All(index => string.IsNullOrWhiteSpace(Value(reader.GetValue(index))))) continue;
                 if (!headersRead)
                 {
-                    if (Enumerable.Range(0, reader.FieldCount).All(index => string.IsNullOrWhiteSpace(Value(reader.GetValue(index))))) continue;
+                    columns.Clear();
                     for (var index = 0; index < reader.FieldCount; index++)
                     {
                         var header = NormalizeHeader(Value(reader.GetValue(index)));
-                        if (!string.IsNullOrEmpty(header)) columns[header] = index;
+                        if (!string.IsNullOrEmpty(header)) columns.TryAdd(header, index);
                     }
-                    headersRead = true;
+                    headersRead = Column(bankHeaders) >= 0 && Column(dateHeaders) >= 0 && Column(amountHeaders) >= 0;
+                    if (!headersRead && ++inspected >= 25) break;
                     continue;
                 }
-                if (Enumerable.Range(0, reader.FieldCount).All(index => string.IsNullOrWhiteSpace(Value(reader.GetValue(index))))) continue;
                 string? Text(params string[] names)
                 {
-                    var index = names.Select(NormalizeHeader).Select(name => columns.GetValueOrDefault(name, -1)).FirstOrDefault(x => x >= 0);
+                    var index = Column(names);
                     return index >= 0 && index < reader.FieldCount ? Value(reader.GetValue(index)) : null;
                 }
                 parsed.Add(new ParsedClaimRow(rowNumber, Text("S", "Serial"),
-                    Text("Bank Name", "Bank / Installment Company", "Bank/Installment Company", "Bank / Finance Company",
-                        "Installment Company", "Finance Company", "Organization", "Organization Name", "Company", "Company Name",
-                        "البنك / شركة التقسيط", "البنك", "شركة التقسيط"),
-                    Text("The type of Claim", "Type of Claim", "Claim Type"),
-                    Text("Month"), ParseDate(Text("Date of claim", "Claim Date")), ParseMoney(Text("total claim without vat", "Amount without VAT")),
+                    Text(bankHeaders), Text(typeHeaders), Text("Month", "الشهر"), ParseDate(Text(dateHeaders)), ParseMoney(Text(amountHeaders)),
                     ParseMoney(Text("Vat%", "VAT %", "VAT Percent")), ParseMoney(Text("Vat", "VAT")),
                     ParseMoney(Text("total claim with vat", "Total claim with VAT")), ParseMoney(Text("Tax at source %", "Tax at source percent")),
                     ParseMoney(Text("Tax at source")), ParseMoney(Text("Total")), ParseMoney(Text("Total in bank")),
@@ -625,7 +633,7 @@ public sealed class FinanceClaimsService(
             }
             if (headersRead) break;
         } while (reader.NextResult());
-        if (!headersRead) throw new HrValidationException("The workbook does not contain a header row.");
+        if (!headersRead) throw new HrValidationException("Required claims columns: Bank Name, Claim Date, Amount without VAT.");
         return parsed;
     }
 

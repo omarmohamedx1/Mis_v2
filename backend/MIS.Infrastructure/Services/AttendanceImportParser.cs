@@ -54,11 +54,12 @@ internal sealed class AttendanceImportParser
         {
             cancellationToken.ThrowIfCancellationRequested();
             var rows = new List<string[]>();
-            while (reader.Read() && rows.Count < InspectionRows)
+            while (rows.Count < InspectionRows && reader.Read())
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 rows.Add(ReadExcelCells(reader));
             }
+            if (!rows.Any(row => row.Any(cell => !string.IsNullOrWhiteSpace(cell)))) continue;
             var (headerRow, columns) = SelectHeader(rows);
             sheets.Add(new AttendanceImportSheetDto(reader.Name, headerRow, columns, SuggestTimeSystem(rows.Skip(headerRow))));
         } while (reader.NextResult());
@@ -104,10 +105,10 @@ internal sealed class AttendanceImportParser
         {
             using var reader = ExcelReaderFactory.CreateReader(stream, new ExcelReaderConfiguration { LeaveOpen = true });
             var selectedSheetFound = false;
+            var wanted = mapping.SheetNames?.Where(name => !string.IsNullOrWhiteSpace(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             do
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var wanted = mapping.SheetNames?.Where(name => !string.IsNullOrWhiteSpace(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 var selected = wanted is { Count: > 0 }
                     ? wanted.Contains(reader.Name ?? string.Empty)
                     : string.IsNullOrWhiteSpace(mapping.SheetName)
@@ -166,18 +167,23 @@ internal sealed class AttendanceImportParser
             if (number == headerRow && headers is null) headers = BuildHeaders(cells);
             if (number >= firstDataRow && cells.Any(cell => !string.IsNullOrWhiteSpace(cell)))
             {
-                if (rows.Count >= 2000) throw new HrValidationException("Employee imports cannot exceed 2000 rows.");
+                if (rows.Count >= 2000) throw new HrValidationException("The import cannot exceed 2000 data rows.");
                 rows.Add(cells);
             }
         }
         if (extension == ".csv")
         {
             await foreach (var row in ReadDelimitedRowsAsync(stream, cancellationToken)) Add(row.RowNumber, row.Cells);
+            if (headers is not null && rows.Count > 0 && rows.Max(row => row.Length) > headers.Length)
+                headers = BuildHeaders(headers, rows.Max(row => row.Length));
         }
         else
         {
             using var reader = ExcelReaderFactory.CreateReader(stream, new ExcelReaderConfiguration { LeaveOpen = true });
             var found = false;
+            var sourceRows = new List<(string[] Cells, string[] Headers)>();
+            var allHeaders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var combinedHeaders = new List<string>();
             var wanted = sheetNames?.Where(name => !string.IsNullOrWhiteSpace(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             do
             {
@@ -189,16 +195,22 @@ internal sealed class AttendanceImportParser
                 found = true;
                 var number = 0;
                 string[]? sheetHeaders = null;
+                int[] preservedIndexes = [];
                 while (reader.Read())
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var cells = ReadExcelCells(reader);
-                    if (++number == headerRow) sheetHeaders = BuildHeaders(cells);
-                    // Employee identity columns opt in; other imports retain their existing conversions.
-                    var activeHeaders = sheetHeaders ?? headers;
-                    var preservedIndexes = activeHeaders is null || preserveZeroPaddingColumns is null
-                        ? []
-                        : preserveZeroPaddingColumns.Select(column => Array.IndexOf(activeHeaders, column)).Where(index => index >= 0).Distinct();
+                    if (++number == headerRow)
+                    {
+                        sheetHeaders = BuildHeaders(cells);
+                        foreach (var label in sheetHeaders)
+                            if (allHeaders.Add(label)) combinedHeaders.Add(label);
+                        preservedIndexes = preserveZeroPaddingColumns is null
+                            ? []
+                            : preserveZeroPaddingColumns.Select(column => Array.FindIndex(sheetHeaders,
+                                label => string.Equals(label, column, StringComparison.OrdinalIgnoreCase))).Where(index => index >= 0).Distinct().ToArray();
+                    }
+                    if (number < firstDataRow || sheetHeaders is null || cells.All(string.IsNullOrWhiteSpace)) continue;
                     foreach (var preservedIndex in preservedIndexes)
                     {
                         if (preservedIndex >= cells.Length || reader.GetValue(preservedIndex) is not double numericValue) continue;
@@ -206,14 +218,25 @@ internal sealed class AttendanceImportParser
                         if (format is { Length: > 1 and <= 32 } && format.All(c => c == '0') && numericValue >= 0 && Math.Truncate(numericValue) == numericValue)
                             cells[preservedIndex] = numericValue.ToString(format, CultureInfo.InvariantCulture);
                     }
-                    Add(number, cells);
-                    if (number == headerRow && headers is null) headers = sheetHeaders;
+                    if (sourceRows.Count >= 2000) throw new HrValidationException("The import cannot exceed 2000 data rows.");
+                    sourceRows.Add((cells, sheetHeaders));
                 }
                 if (wanted is null || wanted.Count <= 1) break;
             } while (reader.NextResult());
             if (!found) throw new HrValidationException("The selected worksheet was not found.");
+            headers = combinedHeaders.ToArray();
+            var destinations = headers.Select((name, index) => (name, index))
+                .ToDictionary(column => column.name, column => column.index, StringComparer.OrdinalIgnoreCase);
+            foreach (var (cells, labels) in sourceRows)
+            {
+                var aligned = new string[headers.Length];
+                Array.Fill(aligned, string.Empty);
+                for (var index = 0; index < labels.Length; index++)
+                    aligned[destinations[labels[index]]] = cells[index];
+                rows.Add(aligned);
+            }
         }
-        if (headers is null || rows.Count == 0) throw new HrValidationException("No employee data rows were found.");
+        if (headers is null || rows.Count == 0) throw new HrValidationException("No data rows were found in the selected file or worksheets.");
         return (headers, rows);
     }
 
@@ -347,18 +370,28 @@ internal sealed class AttendanceImportParser
         return (selected.Row, BuildHeaders(selected.Cells));
     }
 
-    private static string[] BuildHeaders(IReadOnlyList<string> cells)
+    internal static string[] BuildHeaders(IReadOnlyList<string> cells, int? width = null, Func<string, string>? normalize = null)
     {
-        EnsureColumnLimit(cells.Count);
-        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var headers = new string[cells.Count];
-        for (var index = 0; index < cells.Count; index++)
+        EnsureColumnLimit(width ?? cells.Count);
+        normalize ??= static label => label;
+        var reserved = cells.Select(normalize).Where(key => key.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var headers = new string[width ?? cells.Count];
+        for (var index = 0; index < headers.Length; index++)
         {
-            var baseName = string.IsNullOrWhiteSpace(cells[index]) ? $"Column {index + 1}" : cells[index].Trim();
-            counts.TryGetValue(baseName, out var count);
-            count++;
-            counts[baseName] = count;
-            headers[index] = count == 1 ? baseName : $"{baseName} ({count})";
+            var label = index < cells.Count ? cells[index].Trim() : string.Empty;
+            var key = normalize(label);
+            if (key.Length > 0 && used.Add(key))
+            {
+                headers[index] = label;
+                continue;
+            }
+            var baseName = key.Length == 0 ? $"Column {index + 1}" : label;
+            var unique = baseName;
+            var suffix = 1;
+            while (reserved.Contains(normalize(unique)) || !used.Add(normalize(unique)))
+                unique = $"{baseName} ({++suffix})";
+            headers[index] = unique;
         }
         return headers;
     }

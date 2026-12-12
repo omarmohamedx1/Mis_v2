@@ -32,7 +32,7 @@ public sealed partial class CollectionScoreService
         try
         {
             await using var stream = await _files.OpenReadAsync(import.StorageKey, token);
-            parsed = await CollectionImportParser.ParseAsync(stream, Path.GetExtension(import.OriginalFileName).ToLowerInvariant(), token);
+            parsed = await CollectionImportParser.ParseAsync(stream, Path.GetExtension(import.OriginalFileName).ToLowerInvariant(), token, collectionLayout: true);
         }
         catch (Exception exception) when (exception is not OperationCanceledException) { return null; }
         var cases = await _db.CollectionCases.AsNoTracking().Where(item => item.PortfolioId == portfolioId &&

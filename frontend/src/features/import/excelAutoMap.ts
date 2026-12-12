@@ -23,24 +23,25 @@ export function compactImportHeader(value: string): string {
 }
 
 export function isInstructionSheetName(name?: string | null): boolean {
-  return Boolean(name && /instruction|تعليمات|reference data|مرجع/i.test(name));
+  return Boolean(name && /instruction|تعليمات|reference data|مرجع|^drop$/i.test(name.trim()));
 }
 
 export function scoreAliasMatch(column: string, alias: string): number {
   const normalizedColumn = normalizeImportHeader(column);
   const normalizedAlias = normalizeImportHeader(alias);
   if (!normalizedColumn || !normalizedAlias) return 0;
-  if (normalizedColumn === normalizedAlias) return 100 + normalizedAlias.length;
+  const lengthBonus = Math.min(normalizedAlias.length, 19);
+  if (normalizedColumn === normalizedAlias) return 120 + lengthBonus;
   const compactColumn = compactImportHeader(column);
   const compactAlias = compactImportHeader(alias);
-  if (compactColumn && compactColumn === compactAlias) return 90 + normalizedAlias.length;
+  if (compactColumn && compactColumn === compactAlias) return 100 + lengthBonus;
   const aliasWords = normalizedAlias.split(' ').filter(Boolean);
   if (aliasWords.length >= 2) {
-    if (` ${normalizedColumn} `.includes(` ${normalizedAlias} `)) return 70 + normalizedAlias.length;
-    if (compactColumn.startsWith(compactAlias) || compactColumn.endsWith(compactAlias)) return 60 + normalizedAlias.length;
+    if (` ${normalizedColumn} `.includes(` ${normalizedAlias} `)) return 70 + lengthBonus;
+    if (compactColumn.startsWith(compactAlias) || compactColumn.endsWith(compactAlias)) return 50 + lengthBonus;
   }
   if (aliasWords.length === 1 && compactColumn.includes(compactAlias) && compactAlias.length >= 4) {
-    return 35 + Math.min(compactAlias.length, compactColumn.length);
+    return 25 + Math.min(compactAlias.length, compactColumn.length, 19);
   }
   return 0;
 }
@@ -122,24 +123,29 @@ export function autoMapVisitImportColumns(fields: readonly ImportFieldDef[], det
 export function autoMapImportColumns(fields: readonly ImportFieldDef[], detectedColumns: readonly string[]): Record<string, string> {
   const columns: Record<string, string> = Object.fromEntries(fields.map((field) => [field.key, '']));
   const claimed = new Set<string>();
-
-  for (const field of fields) {
-    let bestColumn = '';
-    let bestScore = 0;
-    for (const column of detectedColumns) {
-      if (claimed.has(column) || !column?.trim()) continue;
-      const labels = [field.en, field.ar, ...field.aliases];
-      for (const alias of labels) {
-        const score = scoreAliasMatch(column, alias);
-        if (score > bestScore) {
-          bestScore = score;
-          bestColumn = column;
-        }
-      }
+  const candidates = new Map<string, string>();
+  for (const column of detectedColumns) {
+    if (column?.trim() && !candidates.has(column.toLowerCase())) {
+      candidates.set(column.toLowerCase(), column);
     }
-    if (bestColumn) {
-      columns[field.key] = bestColumn;
-      claimed.add(bestColumn);
+  }
+  const scored = fields.map((field) => ({
+    field,
+    matches: [...candidates.values()].map((column) => ({
+      column,
+      score: Math.max(...[field.en, field.ar, ...field.aliases].map((alias) => scoreAliasMatch(column, alias))),
+    })),
+  }));
+
+  for (const minimum of [100, 1]) {
+    for (const { field, matches } of scored) {
+      if (columns[field.key]) continue;
+      const available = matches.filter(({ column, score }) => !claimed.has(column) && score >= minimum);
+      const highest = Math.max(0, ...available.map(({ score }) => score));
+      const best = available.filter(({ score }) => score === highest);
+      if (best.length !== 1) continue;
+      columns[field.key] = best[0].column;
+      claimed.add(best[0].column);
     }
   }
 

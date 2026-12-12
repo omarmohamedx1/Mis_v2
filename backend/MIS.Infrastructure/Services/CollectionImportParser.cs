@@ -3,6 +3,7 @@ using System.Text;
 using CsvHelper;
 using CsvHelper.Configuration;
 using ExcelDataReader;
+using ExcelDataReader.Exceptions;
 using MIS.Application.Common;
 
 namespace MIS.Infrastructure.Services;
@@ -16,27 +17,74 @@ internal static class CollectionImportParser
 {
     public const int MaximumRows = 20_000;
     public const int MaximumColumns = 100;
+    private static readonly HashSet<string> IdentifierHeaders = CollectionFileRowMapper.Columns.Account
+        .Concat(CollectionFileRowMapper.Columns.Card)
+        .Concat(CollectionFileRowMapper.Columns.CustomerCode)
+        .Concat(CollectionFileRowMapper.Columns.National)
+        .Concat(CollectionFileRowMapper.Columns.Mobile1)
+        .Concat(CollectionFileRowMapper.Columns.Mobile2)
+        .Concat(CollectionFileRowMapper.Columns.Mobile3)
+        .Concat(CollectionFileRowMapper.Columns.Contract)
+        .Select(NormalizeHeader).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
     static CollectionImportParser() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
-    public static async Task<IReadOnlyCollection<ParsedCollectionRow>> ParseAsync(Stream stream, string extension, CancellationToken token, IReadOnlyCollection<string>? sheetNames = null)
+    public static async Task<IReadOnlyCollection<ParsedCollectionRow>> ParseAsync(Stream stream, string extension, CancellationToken token,
+        IReadOnlyCollection<string>? sheetNames = null, bool collectionLayout = false)
     {
-        if (!stream.CanSeek) throw new HrValidationException("The stored import file must be seekable."); stream.Position = 0;
-        return extension switch { ".csv" => await ParseCsvAsync(stream, token), ".xlsx" => ParseWorkbook(stream, false, token, sheetNames), ".xls" => ParseWorkbook(stream, true, token, sheetNames), _ => throw new HrValidationException("Only CSV, XLSX, and XLS collection imports are supported.") };
+        if (!stream.CanSeek) throw new HrValidationException("The stored import file must be seekable.");
+        stream.Position = 0;
+        try
+        {
+            return extension switch
+            {
+                ".csv" => await ParseCsvAsync(stream, token, collectionLayout),
+                ".xlsx" => ParseWorkbook(stream, false, token, sheetNames, collectionLayout),
+                ".xls" => ParseWorkbook(stream, true, token, sheetNames, collectionLayout),
+                _ => throw new HrValidationException("Only CSV, XLSX, and XLS collection imports are supported.")
+            };
+        }
+        catch (Exception error) when (error is ExcelReaderException or InvalidDataException or DecoderFallbackException or CsvHelperException)
+        {
+            throw new HrValidationException(ApiTextLocalizer.IsArabic
+                ? "تعذر قراءة الملف. تأكد من سلامته وأنه محفوظ بصيغة إكسيل أو CSV مدعومة."
+                : "The file could not be read. Check that it is a valid Excel or CSV file.");
+        }
     }
 
     internal static bool IsInstructionSheet(string? name) =>
         !string.IsNullOrWhiteSpace(name) && System.Text.RegularExpressions.Regex.IsMatch(name, "instruction|تعليمات|reference data|مرجع", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
-    private static async Task<IReadOnlyCollection<ParsedCollectionRow>> ParseCsvAsync(Stream stream, CancellationToken token)
+    internal static bool IsCollectionReferenceSheet(string? name) =>
+        IsInstructionSheet(name) || string.Equals(name?.Trim(), "Drop", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<IReadOnlyCollection<ParsedCollectionRow>> ParseCsvAsync(Stream stream, CancellationToken token, bool collectionLayout)
     {
         var prefix = new byte[Math.Min(4096, (int)stream.Length)]; _ = await stream.ReadAsync(prefix, token); if (prefix.Any(x => x == 0)) throw new HrValidationException("The CSV file contains binary data."); stream.Position = 0;
-        using var reader = new StreamReader(stream, new UTF8Encoding(false, true), true, leaveOpen: true); using var csv = new CsvReader(reader, new CsvConfiguration(CultureInfo.InvariantCulture) { BadDataFound = _ => throw new HrValidationException("The CSV file contains malformed data."), MissingFieldFound = null, TrimOptions = TrimOptions.Trim });
-        if (!await csv.ReadAsync() || !csv.ReadHeader()) throw new HrValidationException("The CSV file does not contain a header row."); var rawHeaders = csv.HeaderRecord ?? []; var headers = ValidateHeaders(rawHeaders); var rows = new List<ParsedCollectionRow>();
-        while (await csv.ReadAsync()) { token.ThrowIfCancellationRequested(); if (rows.Count >= MaximumRows) throw new HrValidationException($"Collection imports cannot exceed {MaximumRows:N0} rows."); var rawValues = rawHeaders.Select((header, index) => (header: Limit(header), value: Limit(csv.GetField(index)))).ToDictionary(x => x.header, x => x.value, StringComparer.OrdinalIgnoreCase); var values = headers.Select((header, index) => (header, value: rawValues[Limit(rawHeaders[index])])).ToDictionary(x => x.header, x => x.value, StringComparer.OrdinalIgnoreCase); if (values.Values.All(string.IsNullOrWhiteSpace)) continue; rows.Add(new ParsedCollectionRow(csv.Parser.Row, values, rawValues)); }
+        using var reader = new StreamReader(stream, new UTF8Encoding(false, true), true, leaveOpen: true);
+        using var csv = new CsvReader(reader, new CsvConfiguration(CultureInfo.InvariantCulture)
+        {
+            BadDataFound = _ => throw new HrValidationException("The CSV file contains malformed data."),
+            MissingFieldFound = null,
+            DetectDelimiter = collectionLayout,
+            TrimOptions = TrimOptions.Trim
+        });
+        if (!await csv.ReadAsync() || !csv.ReadHeader()) throw new HrValidationException("The CSV file does not contain a header row.");
+        var rawHeaders = (csv.HeaderRecord ?? []).Select(Limit).ToArray();
+        if (!collectionLayout) ValidateHeaders(rawHeaders);
+        else ValidateCollectionHeaders(rawHeaders, null);
+        var rows = new List<ParsedCollectionRow>();
+        while (await csv.ReadAsync())
+        {
+            token.ThrowIfCancellationRequested();
+            var cells = (csv.Parser.Record ?? []).Select(Limit).ToArray();
+            AddRow(rows, csv.Parser.Row, rawHeaders, cells, null, collectionLayout);
+        }
         if (rows.Count == 0) throw new HrValidationException("The import file does not contain data rows."); return rows;
     }
 
-    private static IReadOnlyCollection<ParsedCollectionRow> ParseWorkbook(Stream stream, bool legacy, CancellationToken token, IReadOnlyCollection<string>? sheetNames)
+    private static IReadOnlyCollection<ParsedCollectionRow> ParseWorkbook(Stream stream, bool legacy, CancellationToken token,
+        IReadOnlyCollection<string>? sheetNames, bool collectionLayout)
     {
         var signature = new byte[8]; _ = stream.Read(signature);
         var valid = legacy
@@ -49,7 +97,6 @@ internal static class CollectionImportParser
             : ExcelReaderFactory.CreateOpenXmlReader(stream, new ExcelReaderConfiguration { LeaveOpen = true });
         var wanted = sheetNames?.Where(name => !string.IsNullOrWhiteSpace(name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rows = new List<ParsedCollectionRow>();
-        var globalRow = 0;
         var anySheet = false;
         do
         {
@@ -57,44 +104,79 @@ internal static class CollectionImportParser
             var sheetName = reader.Name ?? string.Empty;
             var selected = wanted is { Count: > 0 }
                 ? wanted.Contains(sheetName)
-                : !IsInstructionSheet(sheetName);
+                : !(collectionLayout ? IsCollectionReferenceSheet(sheetName) : IsInstructionSheet(sheetName));
             if (!selected) continue;
             anySheet = true;
-            // Workbooks can contain empty rows before the table, and formatting can
-            // extend FieldCount beyond the last column with an actual header.
             string[] rawHeaders = [];
+            var missing = Array.Empty<string>();
+            var inspected = 0;
             while (reader.Read())
             {
                 token.ThrowIfCancellationRequested();
-                rawHeaders = Enumerable.Range(0, reader.FieldCount).Select(i => Limit(Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture))).ToArray();
-                if (rawHeaders.Any(header => !string.IsNullOrWhiteSpace(header))) break;
+                var candidate = Enumerable.Range(0, reader.FieldCount)
+                    .Select(i => Convert.ToString(reader.GetValue(i), CultureInfo.InvariantCulture)?.Trim() ?? "").ToArray();
+                var last = Array.FindLastIndex(candidate, header => header.Length > 0);
+                if (last < 0) continue;
+                rawHeaders = candidate[..(last + 1)];
+                if (!collectionLayout) break;
+                missing = CollectionFileRowMapper.MissingRequiredImportColumns(rawHeaders).ToArray();
+                if (missing.Length == 0 || ++inspected >= 25) break;
             }
-            if (rawHeaders.All(string.IsNullOrWhiteSpace)) continue;
-            rawHeaders = rawHeaders.Take(Array.FindLastIndex(rawHeaders, header => !string.IsNullOrWhiteSpace(header)) + 1).ToArray();
-            var headers = ValidateHeaders(rawHeaders);
-            var rowNumber = 1;
+            if (rawHeaders.Length == 0) continue;
+            if (missing.Length > 0)
+                ValidateCollectionHeaders(rawHeaders, sheetName);
+            rawHeaders = rawHeaders.Select(Limit).ToArray();
+            if (!collectionLayout) ValidateHeaders(rawHeaders);
             while (reader.Read())
             {
                 token.ThrowIfCancellationRequested();
-                rowNumber++;
-                if (rows.Count >= MaximumRows) throw new HrValidationException($"Collection imports cannot exceed {MaximumRows:N0} rows.");
-                if (Enumerable.Range(rawHeaders.Length, reader.FieldCount - rawHeaders.Length)
-                    .Any(index => !string.IsNullOrWhiteSpace(Convert.ToString(reader.GetValue(index), CultureInfo.InvariantCulture))))
-                    throw new HrValidationException("Every import column containing data must have a header.");
-                var cellValues = Enumerable.Range(0, rawHeaders.Length)
-                    .Select(index => FormatCellValue(reader.GetValue(index), rawHeaders[index], reader.GetNumberFormatString(index)))
-                    .ToArray();
-                var originalValues = rawHeaders.Select((header, index) => (header, value: cellValues[index]))
-                    .ToDictionary(x => x.header, x => x.value, StringComparer.OrdinalIgnoreCase);
-                var values = headers.Select((header, index) => (header, value: cellValues[index])).ToDictionary(x => x.header, x => x.value, StringComparer.OrdinalIgnoreCase);
-                if (values.Values.All(string.IsNullOrWhiteSpace)) continue;
-                if (!string.IsNullOrWhiteSpace(sheetName)) values["_sheet"] = sheetName;
-                rows.Add(new ParsedCollectionRow(++globalRow, values, originalValues));
+                var last = reader.FieldCount - 1;
+                while (last >= rawHeaders.Length && reader.GetValue(last) is null) last--;
+                var cells = Enumerable.Range(0, last + 1)
+                    .Select(index => FormatCellValue(reader.GetValue(index), index < rawHeaders.Length ? rawHeaders[index] : null,
+                        reader.GetNumberFormatString(index))).ToArray();
+                AddRow(rows, rows.Count + 1, rawHeaders, cells, sheetName, collectionLayout);
             }
         } while (reader.NextResult());
         if (!anySheet) throw new HrValidationException("The selected worksheet was not found.");
         if (rows.Count == 0) throw new HrValidationException("The workbook does not contain data rows.");
         return rows;
+    }
+
+    private static void ValidateCollectionHeaders(string[] headers, string? sheetName)
+    {
+        var missing = CollectionFileRowMapper.MissingRequiredImportColumns(headers);
+        if (missing.Count == 0) return;
+        var source = sheetName is null ? "The CSV file" : $"Worksheet '{sheetName}'";
+        throw new HrValidationException($"{source} is missing required collection columns: {string.Join(", ", missing)}.");
+    }
+
+    private static void AddRow(List<ParsedCollectionRow> rows, int rowNumber, string[] rawHeaders, string[] cells,
+        string? sheetName, bool collectionLayout)
+    {
+        var lastValue = Array.FindLastIndex(cells, value => !string.IsNullOrWhiteSpace(value));
+        if (lastValue < 0) return;
+        if (rows.Count >= MaximumRows) throw new HrValidationException($"Collection imports cannot exceed {MaximumRows:N0} rows.");
+        if (!collectionLayout && lastValue >= rawHeaders.Length)
+            throw new HrValidationException("Every import column containing data must have a header.");
+
+        var width = Math.Max(rawHeaders.Length, lastValue + 1);
+        if (width > (collectionLayout ? BankPortfolioFileInspector.MaximumColumns : MaximumColumns))
+            throw new HrValidationException("The import header count is invalid.");
+        var labels = collectionLayout
+            ? AttendanceImportParser.BuildHeaders(rawHeaders, width, NormalizeHeader)
+            : rawHeaders;
+        var headers = collectionLayout ? labels.Select(NormalizeHeader).ToArray() : ValidateHeaders(labels);
+        var originalValues = new Dictionary<string, string>(width, StringComparer.OrdinalIgnoreCase);
+        var values = new Dictionary<string, string>(width + 1, StringComparer.OrdinalIgnoreCase);
+        for (var index = 0; index < width; index++)
+        {
+            var value = index < cells.Length ? cells[index] : string.Empty;
+            originalValues.Add(labels[index], value);
+            values.Add(headers[index], value);
+        }
+        if (!string.IsNullOrWhiteSpace(sheetName)) values["_sheet"] = sheetName;
+        rows.Add(new ParsedCollectionRow(rowNumber, values, originalValues));
     }
 
     private static string[] ValidateHeaders(string[] headers)
@@ -110,7 +192,8 @@ internal static class CollectionImportParser
         return normalized;
     }
 
-    internal static string NormalizeHeader(string? value) => new((value ?? string.Empty).Trim().ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+    internal static string NormalizeHeader(string? value) =>
+        new((value ?? string.Empty).Normalize(NormalizationForm.FormKC).ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
 
     internal static string FormatCellValue(object? value, string? header, string? numberFormat)
     {
@@ -125,20 +208,11 @@ internal static class CollectionImportParser
                 catch (ArgumentException) { }
             }
 
-            if (numberFormat is { Length: > 0 } format && format.All(character => character == '0')
-                && number >= 0 && number <= long.MaxValue && number == Math.Truncate(number))
-                return Limit(Convert.ToInt64(number, CultureInfo.InvariantCulture).ToString($"D{format.Length}", CultureInfo.InvariantCulture));
+            if (numberFormat is { Length: > 0 and <= 64 } format && format.All(character => character == '0')
+                && number >= 0 && number == Math.Truncate(number))
+                return Limit(number.ToString(format, CultureInfo.InvariantCulture));
 
-            var identifierColumns = CollectionFileRowMapper.Columns.Account
-                .Concat(CollectionFileRowMapper.Columns.Card)
-                .Concat(CollectionFileRowMapper.Columns.CustomerCode)
-                .Concat(CollectionFileRowMapper.Columns.National)
-                .Concat(CollectionFileRowMapper.Columns.Mobile1)
-                .Concat(CollectionFileRowMapper.Columns.Mobile2)
-                .Concat(CollectionFileRowMapper.Columns.Mobile3)
-                .Concat(CollectionFileRowMapper.Columns.Contract)
-                .Select(NormalizeHeader);
-            if (identifierColumns.Contains(normalizedHeader, StringComparer.OrdinalIgnoreCase)
+            if (IdentifierHeaders.Contains(normalizedHeader)
                 || normalizedHeader is "installmentuniqueid" or "serial" or "رقمالمحضر")
                 return Limit(number.ToString("0", CultureInfo.InvariantCulture));
         }

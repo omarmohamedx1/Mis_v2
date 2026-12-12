@@ -37,7 +37,7 @@ public sealed class CollectionsImportService : ICollectionsImportService
         var now = DateTimeOffset.UtcNow; var batch = new CollectionImportBatch(organizationId, portfolioId, stored.OriginalFileName, stored.ContentType, stored.Length, stored.Sha256Hash, stored.StorageKey, _user.UserId, now); _db.CollectionImportBatches.Add(batch); await _db.SaveChangesAsync(token);
         try
         {
-            await using var stream = await _files.OpenReadAsync(stored.StorageKey, token); var parsed = await CollectionImportParser.ParseAsync(stream, extension, token); var rows = await ValidateRowsAsync(batch.Id, organizationId, portfolioId, parsed, now, token); _db.CollectionImportRows.AddRange(rows); batch.SetPreview(rows.Count, rows.Count(x => x.IsValid), rows.Count(x => !x.IsValid), DateTimeOffset.UtcNow); AddAudit("ImportPreviewCreated", batch.Id, new { batch.FileName, batch.OrganizationId, batch.PortfolioId, batch.TotalRows, batch.ValidRows, batch.InvalidRows }); await _db.SaveChangesAsync(token); return await BatchDto(batch.Id, token);
+            await using var stream = await _files.OpenReadAsync(stored.StorageKey, token); var parsed = await CollectionImportParser.ParseAsync(stream, extension, token, collectionLayout: true); var rows = await ValidateRowsAsync(batch.Id, organizationId, portfolioId, parsed, now, token); _db.CollectionImportRows.AddRange(rows); batch.SetPreview(rows.Count, rows.Count(x => x.IsValid), rows.Count(x => !x.IsValid), DateTimeOffset.UtcNow); AddAudit("ImportPreviewCreated", batch.Id, new { batch.FileName, batch.OrganizationId, batch.PortfolioId, batch.TotalRows, batch.ValidRows, batch.InvalidRows }); await _db.SaveChangesAsync(token); return await BatchDto(batch.Id, token);
         }
         catch (Exception exception) when (exception is HrException or InvalidDataException or FormatException)
         {
@@ -68,7 +68,7 @@ public sealed class CollectionsImportService : ICollectionsImportService
         foreach (var row in rows)
         {
             if (!row.OutstandingBalance.HasValue) continue;
-            var values = JsonSerializer.Deserialize<Dictionary<string, string>>(row.RawJson, JsonOptions) ?? new Dictionary<string, string>();
+            var values = CollectionFileRowMapper.Deserialize(row.RawJson) ?? new Dictionary<string, string>();
             var file = CollectionFileRowMapper.Read(values);
             var matched = CollectionBucketMatcher.Resolve(candidates, row.DaysPastDue, file.BucketText) ?? throw new HrConflictException($"No configured delinquency bucket matches row {row.RowNumber}.");
             var bucket = buckets[matched.Index];
@@ -117,7 +117,7 @@ public sealed class CollectionsImportService : ICollectionsImportService
             if (string.IsNullOrWhiteSpace(account)) errors.Add("A case, card, or account number is required."); else if (!accounts.Add(account)) errors.Add("Duplicate account reference in this file."); if (string.IsNullOrWhiteSpace(ar) && string.IsNullOrWhiteSpace(en)) errors.Add("At least one customer name is required.");
             if (!outstanding.HasValue || outstanding < 0) errors.Add("Current balance is missing or invalid."); if (overdue < 0) errors.Add("Total dues is invalid."); if (dpd.HasValue && dpd < 0) errors.Add("Days past due is invalid."); if (!dpd.HasValue && string.IsNullOrWhiteSpace(bucketText)) errors.Add("Either days past due or a bucket label is required."); if (!hasBuckets) errors.Add("No delinquency bucket is configured for this client.");
             if (!string.IsNullOrWhiteSpace(national) && national.Length != 14) errors.Add("Egyptian national ID must contain 14 digits."); if (!string.IsNullOrWhiteSpace(phone) && (phone.Length != 11 || !phone.StartsWith("01", StringComparison.Ordinal))) errors.Add("Egyptian mobile must contain 11 digits and start with 01."); if (!string.IsNullOrWhiteSpace(national) && nationalIds.TryGetValue(national, out var ownerCode) && !ownerCode.Equals(customerCode, StringComparison.OrdinalIgnoreCase)) errors.Add("National ID is already linked to another customer code.");
-            result.Add(new CollectionImportRow(batchId, source.RowNumber, account, customerCode, ar, en, string.IsNullOrWhiteSpace(national) ? null : national, string.IsNullOrWhiteSpace(phone) ? null : phone, string.IsNullOrWhiteSpace(contract) ? null : contract, string.IsNullOrWhiteSpace(product) ? null : product, outstanding, overdue, dpd, JsonSerializer.Serialize(source.Values, JsonOptions), JsonSerializer.Serialize(errors, JsonOptions), errors.Count == 0, now));
+            result.Add(new CollectionImportRow(batchId, source.RowNumber, account, customerCode, ar, en, string.IsNullOrWhiteSpace(national) ? null : national, string.IsNullOrWhiteSpace(phone) ? null : phone, string.IsNullOrWhiteSpace(contract) ? null : contract, string.IsNullOrWhiteSpace(product) ? null : product, outstanding, overdue, dpd, CollectionFileRowMapper.Serialize(source), JsonSerializer.Serialize(errors, JsonOptions), errors.Count == 0, now));
         }
         return result;
     }

@@ -115,6 +115,27 @@ public sealed class AttendanceImportParserTests
         Assert.Equal(row.CheckIn.Value.Date.AddDays(1), row.CheckOut.Value.Date);
     }
 
+    [Fact]
+    public async Task SelectedSheetsWithDifferentColumnOrdersStayAlignedByHeader()
+    {
+        using var workbook = new XLWorkbook();
+        workbook.AddWorksheet("Empty");
+        var first = workbook.AddWorksheet("First");
+        first.Cell("A1").InsertData(new[] { new[] { "Employee", "Name" }, new[] { "01", "Example" } });
+        var second = workbook.AddWorksheet("Second");
+        second.Cell("A1").InsertData(new[] { new[] { "Extra", "NAME", "Employee" }, new[] { "Note", "Example 2", "02" } });
+        using var file = new MemoryStream();
+        workbook.SaveAs(file);
+
+        var sheets = await Parser().InspectAsync(file, ".xlsx", default);
+        Assert.Equal(new[] { "First", "Second" }, sheets.Select(sheet => sheet.SheetName));
+        var (headers, rows) = await AttendanceImportParser.ReadTableAsync(file, ".xlsx", "First", 1, 2, default,
+            sheetNames: ["First", "Second"]);
+        Assert.Equal(new[] { "Employee", "Name", "Extra" }, headers);
+        Assert.Equal(new[] { "01", "Example", "" }, rows[0]);
+        Assert.Equal(new[] { "02", "Example 2", "Note" }, rows[1]);
+    }
+
     private static AttendanceImportColumnMappingRequest Mapping(string system, string? format = null, string? culture = null) => new()
     {
         EmployeeNumberColumn = "Employee", AttendanceDateColumn = "Date", CheckInColumn = "CheckIn",

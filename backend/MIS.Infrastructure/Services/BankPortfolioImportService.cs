@@ -47,12 +47,9 @@ public sealed class BankPortfolioImportService : IBankPortfolioImportService
         {
             await using var storedStream = await _files.OpenReadAsync(stored.StorageKey, token);
             IReadOnlyCollection<ParsedCollectionRow> parsed;
-            try { parsed = await CollectionImportParser.ParseAsync(storedStream, extension, token); }
+            try { parsed = await CollectionImportParser.ParseAsync(storedStream, extension, token, collectionLayout: true); }
             catch (Exception exception) when (exception is not HrException and not OperationCanceledException)
             { throw new HrValidationException("The portfolio file is invalid or unreadable."); }
-            var missingColumns = CollectionFileRowMapper.MissingRequiredImportColumns(parsed.First().OriginalValues.Keys);
-            if (missingColumns.Count > 0)
-                throw new HrValidationException($"Required columns are missing: {string.Join(", ", missingColumns)}.");
             var duplicate = await _db.BankPortfolioImports.AnyAsync(item => item.BankId == bankId && item.PortfolioId == portfolio.Id
                 && item.FileHash == stored.Sha256Hash && item.Status != "FAILED", token);
             if (duplicate) throw new HrConflictException("This exact file is already awaiting confirmation or has been imported for this bank.");
@@ -90,9 +87,11 @@ public sealed class BankPortfolioImportService : IBankPortfolioImportService
         var portfolio = await RequireImportPortfolioAsync(entity, bankId, token);
         await using var stream = await _files.OpenReadAsync(entity.StorageKey, token);
         var extension = Path.GetExtension(entity.OriginalFileName).ToLowerInvariant();
-        var parsed = await CollectionImportParser.ParseAsync(stream, extension, token);
+        var parsed = await CollectionImportParser.ParseAsync(stream, extension, token, collectionLayout: true);
         var rows = await BuildPreviewRowsAsync(bankId, portfolio.Id, parsed, token);
-        var mappings = CollectionFileRowMapper.DetectImportColumns(parsed.First().OriginalValues.Keys);
+        var mappings = parsed.GroupBy(row => row.Values.GetValueOrDefault("_sheet", ""), StringComparer.OrdinalIgnoreCase)
+            .SelectMany(sheet => CollectionFileRowMapper.DetectImportColumns(sheet.First().OriginalValues.Keys))
+            .Distinct().ToArray();
         return new BankPortfolioImportDataPreviewDto(
             entity.Id,
             rows.Count,
@@ -118,7 +117,8 @@ public sealed class BankPortfolioImportService : IBankPortfolioImportService
         var portfolio = await RequireImportPortfolioAsync(entity, bankId, token);
         await using var stream = await _files.OpenReadAsync(entity.StorageKey, token);
         var extension = Path.GetExtension(entity.OriginalFileName).ToLowerInvariant();
-        var parsed = await CollectionImportParser.ParseAsync(stream, extension, token);
+        var parsed = await CollectionImportParser.ParseAsync(stream, extension, token, collectionLayout: true);
+        var sourceRows = parsed.ToDictionary(row => row.RowNumber);
         var previewRows = await BuildPreviewRowsAsync(bankId, portfolio.Id, parsed, token);
         if (!previewRows.Any(row => row.Status is "Ready" or "Existing"))
             throw new HrValidationException("The file contains no valid, importable rows.");
@@ -143,7 +143,7 @@ public sealed class BankPortfolioImportService : IBankPortfolioImportService
             if (row.Status == "Error") { invalid++; continue; }
             if (row.Status == "Duplicate") { duplicates++; continue; }
 
-            var source = parsed.First(x => x.RowNumber == row.RowNumber);
+            var source = sourceRows[row.RowNumber];
             var file = CollectionFileRowMapper.Read(source);
             var customerCode = row.CustomerCode!;
             var account = row.AccountReference!;
@@ -184,7 +184,7 @@ public sealed class BankPortfolioImportService : IBankPortfolioImportService
                     _db.CollectionCaseBucketHistory.Add(new CaseBucketHistory(collectionCase.Id, previousBucket, bucket.Id, "Authoritative portfolio import", CollectionsValues.AssignmentSources.Import, _user.UserId, now));
                 updated++;
             }
-            collectionCase.ApplyImportedProfile(file.CardNumber, file.StatusText, file.Stage, file.CreditLimit, file.PurchaseLimit, file.ActivationDate, file.LastPaymentAmount, CollectionFileRowMapper.ToTimestamp(file.LastPaymentDate), file.LastTransactionDate, file.LastTransactionAmount, CollectionFileRowMapper.Serialize(source.Values), now);
+            collectionCase.ApplyImportedProfile(file.CardNumber, file.StatusText, file.Stage, file.CreditLimit, file.PurchaseLimit, file.ActivationDate, file.LastPaymentAmount, CollectionFileRowMapper.ToTimestamp(file.LastPaymentDate), file.LastTransactionDate, file.LastTransactionAmount, CollectionFileRowMapper.Serialize(source), now);
             collectionCase.ApplyImportedDeskFields(file.PreviousCollector, file.FileCollector, file.BucketText,
                 CollectorIdentity.UniqueMatch(collectorDirectory, file.PreviousCollector),
                 CollectorIdentity.UniqueMatch(collectorDirectory, file.FileCollector));
@@ -482,7 +482,8 @@ public sealed class BankPortfolioImportService : IBankPortfolioImportService
             rows.Add(new BankPortfolioImportPreviewRowDto(
                 source.RowNumber, NullIfEmpty(name), NullIfEmpty(customerCode), NullIfEmpty(account),
                 outstanding, status, errors.Select(error => ApiTextLocalizer.Localize(error) ?? error).ToArray(),
-                NullIfEmpty(national), file.CardNumber, file.BucketText, file.StatusText, overdue));
+                NullIfEmpty(national), file.CardNumber, file.BucketText, file.StatusText, overdue,
+                source.Values.GetValueOrDefault("_sheet"), CollectionFileRowMapper.ExtraFields(source.OriginalValues)));
         }
 
         return rows;
