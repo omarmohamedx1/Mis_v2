@@ -284,13 +284,13 @@ export function AccountingAdvancesPage() {
         </div>
       </section>
     ) : (
-      <section className={`${panel} grid gap-4 sm:grid-cols-2 xl:grid-cols-6`}>
+      <section className={`${panel} grid gap-4 sm:grid-cols-2 xl:grid-cols-3`}>
         <BookField label={tx('advancesEmployeeName')}><input className="field" value={employeeName} onChange={e => setEmployeeName(e.target.value)} /></BookField>
         <BookField label={tx('advancesEmployeeCode')}><input dir="ltr" className="field" value={employeeNumber} onChange={e => setEmployeeNumber(e.target.value)} /></BookField>
         <BookField label={tx('advancesDepartment')}><ProfessionalSelect className="field" value={departmentId} onChange={e => setDepartmentId(e.target.value)}><option value="">{tx('advancesAllDepartments')}</option>{departments.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</ProfessionalSelect></BookField>
         <BookField label={tx('advancesStatus')}><ProfessionalSelect className="field" value={status} onChange={e => setStatus(e.target.value)}><option value="">{tx('advancesAllStatuses')}</option><option value="OPEN">{tx('advancesOpen')}</option><option value="PARTIAL">{tx('advancesPartiallySettled')}</option><option value="SETTLED">{tx('advancesFullySettled')}</option></ProfessionalSelect></BookField>
         <BookField label={tx('advancesFromDate')}><DateControl dir="ltr" className="w-full" value={from} onChange={e => setFrom(e.target.value)} /></BookField>
-        <div className="flex items-end gap-2"><BookField label={tx('advancesToDate')}><DateControl dir="ltr" className="w-full" value={to} onChange={e => setTo(e.target.value)} /></BookField><ClearButton label={tx('advancesClearFilters')} onClick={clearFilters} /></div>
+        <div className="grid grid-cols-[minmax(12rem,1fr)_auto] items-end gap-2 max-[1500px]:grid-cols-1"><BookField label={tx('advancesToDate')}><DateControl dir="ltr" className="w-full" value={to} onChange={e => setTo(e.target.value)} /></BookField><ClearButton label={tx('advancesClearFilters')} onClick={clearFilters} /></div>
       </section>
     )}
     <div className="overflow-hidden rounded-2xl border border-mis-border bg-white">

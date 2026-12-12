@@ -726,11 +726,21 @@ function IssuedCredentialsModal({
 }) {
   const t = copy[language];
   const [copied, setCopied] = useState('');
+  const toast = useToast();
   const copyValue = async (key: string, value: string) => {
-    await navigator.clipboard.writeText(value);
-    setCopied(key);
-    window.setTimeout(() => setCopied(''), 1500);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(key);
+    } catch {
+      setCopied('');
+      toast.error(language === 'ar' ? 'تعذّر النسخ. حدّد النص وانسخه يدويًا.' : 'Could not copy. Select the text and copy it manually.');
+    }
   };
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => setCopied(''), 1500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const rows = [
     { key: 'code', label: t.loginCode, value: issue.user.loginCode },
     { key: 'username', label: t.username, value: issue.user.username },
@@ -758,7 +768,7 @@ function IssuedCredentialsModal({
               <p className="text-xs font-semibold text-slate-500">{row.label}</p>
               <p className="mt-1 font-mono text-sm font-bold text-slate-900" dir="ltr">{row.value}</p>
             </div>
-            <button className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-mis-primary hover:bg-white" onClick={() => copyValue(row.key, row.value)} type="button">
+            <button aria-label={`${copied === row.key ? t.copied : t.copy} ${row.label}`} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-bold text-mis-primary hover:bg-white" onClick={() => copyValue(row.key, row.value)} type="button">
               {copied === row.key ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copied === row.key ? t.copied : t.copy}
             </button>

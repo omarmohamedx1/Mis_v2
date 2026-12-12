@@ -88,7 +88,7 @@ export function BankCustomerDetailsPage() {
         </Card>
       ) : null}
 
-      {data.dataEntryRecords.length ? (
+      {data.dataEntryRecords?.length ? (
         <Card title={ct('importCustomersTitle')}>
           <div className="space-y-4">
             {data.dataEntryRecords.map((record) => (
@@ -102,7 +102,7 @@ export function BankCustomerDetailsPage() {
                   <Field label={ct('feedback')} value={record.feedback} />
                   <Field label={ct('notes')} value={record.notes} />
                   <Field label={ct('mobile')} value={record.phones.join(' · ')} />
-                  {Object.entries(record.fields).map(([label, value]) => <Field key={label} label={label} value={value} />)}
+                  {Object.entries(record.fields ?? {}).map(([label, value]) => <Field key={label} label={label} value={value} />)}
                 </div>
               </section>
             ))}
