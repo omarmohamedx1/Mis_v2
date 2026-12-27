@@ -1,7 +1,7 @@
 import { normalizeScoreClassification, type ScoreClassification } from '../../features/collections/scoreScope';
 import { ProfessionalSelect } from '../../components/forms/ProfessionalSelect';
 import { ArrowLeft, ChevronDown, ChevronUp, Pencil, Save, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react';
+import { Fragment, useCallback, useEffect, useState, type ChangeEvent, type MouseEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useActionDialog } from '../../components/common/useActionDialog';
 import { ErrorState } from '../../components/common/ErrorState';
@@ -107,8 +107,8 @@ function formatCell(value: number | null, field: CollectionScoreField, locale: s
   return `${value < 0 ? percentage ? `-${formatted}` : `(${formatted})` : formatted}${percentage ? '%' : ''}`;
 }
 
-function isEditable(category: string, field: CollectionScoreField, bucket?: string) {
-  return category !== 'STAB' && (field === 'targetPercent' || (field === 'weight' && category !== 'MORE' && !(bucket === 'BKT1' && category === 'NORM')));
+function isEditable(category: string, field: CollectionScoreField) {
+  return category !== 'STAB' && (field === 'targetPercent' || field === 'weight');
 }
 
 function useScoreDashboard(organizationId: string, portfolio: ScoreClassification, portfolioId: string) {
@@ -273,10 +273,30 @@ function ScoreDashboard() {
   const numberFormat = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
   const periodAvailable = !dashboard.buckets.some(bucket => bucket.issues?.includes('MISSING_PERIOD_SOURCE'));
   const summary = [
+    { label: ct('scoreTotalOutstanding'), value: dashboard.summary.totalOutstanding },
     { label: ct('scoreTotalDue'), value: dashboard.summary.totalDueAmount },
     { label: ct('scorePaid'), value: dashboard.summary.paid },
     { label: ct('scoreUpperTable'), value: dashboard.summary.upperTableScore },
+    { label: ct('scoreAll'), value: dashboard.summary.scoreAll },
   ];
+  const analysis = dashboard.workbookAnalysis;
+  const formulaSummary: { label: string; value: number | null }[] = [
+    { label: ct('scoreBalanceScore'), value: analysis?.balanceScore ?? null },
+    { label: ct('scoreDueScore'), value: analysis?.dueScore ?? null },
+    { label: ct('scoreDetailedScore'), value: analysis?.detailedFinalScore ?? null },
+    { label: ct('scoreAll'), value: analysis?.scoreAll ?? null },
+  ];
+  const amount = (value: number | null) => formatCell(value, 'actualBalance', locale);
+  const percent = (value: number | null) => formatCell(value, 'percent', locale);
+  const fractionPercent = (value: number | null) => formatCell(value === null ? null : value * 100, 'percent', locale);
+  const score = (value: number | null) => formatCell(value, 'score', locale);
+  const formulaReconciliation: { label: string; value: string | null }[] = analysis ? [
+    { label: ct('scoreBkt1To5Cases'), value: analysis.bkt1To5CaseCount === null ? null : numberFormat.format(analysis.bkt1To5CaseCount) },
+    { label: ct('scoreNonForwardCases'), value: analysis.nonForwardCaseCount === null ? null : numberFormat.format(analysis.nonForwardCaseCount) },
+    { label: ct('scoreNonForwardShareBkt1To5'), value: fractionPercent(analysis.nonForwardShareWithinBkt1To5) },
+    { label: ct('scoreTotalCases'), value: analysis.totalCaseCount === null ? null : numberFormat.format(analysis.totalCaseCount) },
+    { label: ct('scoreNonForwardShareTotal'), value: fractionPercent(analysis.nonForwardShareOfTotalCases) },
+  ] : [];
 
   return (
     <div className="mx-auto max-w-[1480px]" dir={isRtl ? 'rtl' : 'ltr'}>
@@ -342,7 +362,7 @@ function ScoreDashboard() {
         <button className="rounded-xl border border-mis-control px-4 py-2 text-sm font-semibold disabled:opacity-50" disabled={!validTargetPeriod(newMonth)}>{language === 'ar' ? 'فتح الشهر' : 'Open month'}</button>
       </form> : null}
 
-      <section aria-label={ct('scoreSummary')} className="mb-7 grid gap-4 sm:grid-cols-3">
+      <section aria-label={ct('scoreSummary')} className="mb-7 grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {summary.map(item => (
           <article className="rounded-2xl border border-mis-border bg-white p-5 shadow-sm" key={item.label}>
             <p className="text-sm font-semibold text-slate-500">{item.label}</p>
@@ -352,6 +372,105 @@ function ScoreDashboard() {
           </article>
         ))}
       </section>
+
+      {analysis ? (
+        <details className="mb-6 rounded-2xl border border-mis-border bg-white p-4 shadow-sm">
+          <summary className="cursor-pointer font-semibold text-mis-navy">{ct('scoreFormulaDetails')}</summary>
+          <div className="mt-4 space-y-4">
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+              {ct('scoreIssueMISSING_RECONCILIATION_BENCHMARKS')}
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {formulaSummary.map(item => (
+                <article className="rounded-xl bg-slate-50 p-3" key={item.label}>
+                  <p className="text-xs font-semibold text-slate-500">{item.label}</p>
+                  <p className="mt-2 text-lg font-bold text-mis-navy" dir="ltr">{score(item.value)}</p>
+                </article>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {formulaReconciliation.map(({ label, value }) => (
+                <article className="rounded-xl bg-slate-50 p-3" key={label}>
+                  <p className="text-xs font-semibold text-slate-500">{label}</p>
+                  <p className="mt-2 text-lg font-bold text-mis-navy" dir="ltr">{value ?? (language === 'ar' ? 'غير متاح' : 'Unavailable')}</p>
+                </article>
+              ))}
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-[1080px] w-full border-collapse text-sm">
+                <thead className="bg-slate-100 text-xs font-bold text-slate-600">
+                  <tr>
+                    {[ct('scoreColumnBKT'), ct('scoreCategories'), ct('scoreColumnActualBalance'), ct('scoreBalanceShare'),
+                      ct('scoreColumnTargetPercent'), ct('scoreActualPercent'), ct('scoreAchievement'), ct('scoreColumnWeight'),
+                      ct('scoreColumnScore'), ct('scoreReferenceScore'), ct('scoreReferenceDifference')].map(label => (
+                      <th className="whitespace-nowrap border-b border-slate-200 px-3 py-3 text-end first:text-start" key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {analysis.detailedBuckets.map(bucket => (
+                    <Fragment key={bucket.code}>
+                      {bucket.categories.map((cell, index) => (
+                        <tr className="border-b border-slate-100 last:border-b-0" key={`${bucket.code}-${cell.category}`}>
+                          <th className="whitespace-nowrap px-3 py-2 text-start font-semibold text-mis-navy" scope="row">
+                            {index === 0 ? bucket.code.replace('BKT', 'BKT ') : ''}
+                          </th>
+                          <td className="whitespace-nowrap px-3 py-2 text-end">{ct(`scoreCategory${cell.category}`)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{index === 0 ? amount(bucket.balance) : '—'}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{index === 0 ? fractionPercent(bucket.balanceShare) : '—'}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{percent(cell.targetPercent)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{percent(cell.actualPercent)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{fractionPercent(cell.achievementRatio)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{formatCell(cell.weight, 'weight', locale)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(cell.score)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(bucket.referenceScore)}</td>
+                          <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(bucket.referenceDifference)}</td>
+                        </tr>
+                      ))}
+                      <tr className="border-b border-slate-200 bg-slate-50 font-semibold">
+                        <td className="px-3 py-2 text-start" colSpan={8}>{ct('scoreDetailedSubtotal')} · {bucket.code}</td>
+                        <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(bucket.score)}</td>
+                        <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(bucket.referenceScore)}</td>
+                        <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(bucket.referenceDifference)}</td>
+                      </tr>
+                    </Fragment>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="min-w-[850px] w-full border-collapse text-sm">
+                <thead className="bg-slate-100 text-xs font-bold text-slate-600">
+                  <tr>
+                    {[ct('scoreTotalDue'), ct('scoreSystemCases'), ct('scoreColumnTargetPercent'), ct('scoreColumnTargetBalance'),
+                      ct('scorePaid'), ct('scoreActualPercent'), ct('scoreAchievement'), ct('scoreColumnScore'), ct('scoreColumnWeight')].map(label => (
+                      <th className="whitespace-nowrap border-b border-slate-200 px-3 py-3 text-end first:text-start" key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="px-3 py-2 text-start">{amount(analysis.due.totalDues)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums">{analysis.due.caseCount ?? '—'}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{percent(analysis.due.targetPercent)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{amount(analysis.due.targetBalance)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{amount(analysis.due.paid)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{percent(analysis.due.actualPercent)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{fractionPercent(analysis.due.achievementRatio)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{score(analysis.due.score)}</td>
+                    <td className="px-3 py-2 text-end tabular-nums" dir="ltr">{formatCell(analysis.due.weight, 'weight', locale)}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p className="text-sm text-slate-600">
+              {ct('scoreBalanceWeight')}: <bdi dir="ltr">{percent(analysis.balanceWeight)}</bdi>
+              {' · '}{ct('scoreDueWeight')}: <bdi dir="ltr">{percent(analysis.dueWeight)}</bdi>
+              {' · '}{ct('scoreReferenceDifference')}: <bdi dir="ltr">{score(analysis.referenceDifference)}</bdi>
+            </p>
+          </div>
+        </details>
+      ) : null}
 
       <div className="mb-5 flex flex-wrap gap-4 text-sm text-slate-600">
         <span>{ct('scoreSystemCases')}: <b>{numberFormat.format(dashboard.summary.systemCaseCount)}</b></span>
@@ -444,7 +563,7 @@ function ScoreDashboard() {
                               </th>
                               {numericFields.map(field => (
                                 <td className="min-w-28 px-3 py-2 text-end tabular-nums text-slate-700" key={field}>
-                                  {draft && isEditable(cell.category, field, bucket.code) ? (
+                                  {draft && isEditable(cell.category, field) ? (
                                     <input
                                       aria-label={`${ct(`scoreCategory${cell.category}`)} · ${ct(columns.find(column => column.field === field)?.labelKey ?? field)}`}
                                       className="h-10 w-28 rounded-lg border border-mis-control bg-white px-2 text-end text-sm outline-none focus:border-mis-primary focus:ring-2 focus:ring-mis-primary/10"

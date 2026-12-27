@@ -20,6 +20,20 @@ const reasons: Record<string, [string, string]> = {
   CUTOFF_INVALID: ['تاريخ قطع بيانات الفترة غير صالح.', 'The source cutoff is invalid.'],
   SOURCE_INVALID: ['صيغة بيانات مصدر التقييم غير صالحة.', 'The scoring source format is invalid.'],
   NUMERIC_RANGE: ['الأرقام خارج نطاق الحساب المدعوم.', 'Values exceed the supported calculation range.'],
+  MISSING_PERIOD_SOURCE: ['اربط ملف بداية الشهر الكامل ومصدر السداد المطابق.', 'Bind a complete opening-month file and reconciled payment source.'],
+  MISSING_OPENING_BUCKET: ['يوجد تصنيف بداية مفقود أو غير مدعوم؛ النتائج غير متاحة.', 'An opening classification is missing or unsupported; results are unavailable.'],
+  MISSING_OPENING_BALANCE: ['أرصدة بداية الشهر غير مكتملة.', 'Opening balances are incomplete.'],
+  MISSING_MOVEMENT: ['تصنيف الحركة أو شرائح مستحقات BKT المطلوبة غير مكتملة.', 'Movement classification or required BKT dues bands are incomplete.'],
+  MISSING_STARTING_DUES: ['مستحقات BKT6 الافتتاحية غير مكتملة.', 'Opening BKT6 dues are incomplete.'],
+  MISSING_PERIOD_PAYMENTS: ['مدفوعات الفترة المطابقة غير مكتملة.', 'Reconciled period payments are incomplete.'],
+  MISSING_TARGETS: ['مستهدفات هذه الفترة غير مكتملة.', 'Targets for this period are incomplete.'],
+  MISSING_WEIGHTS: ['أوزان هذه الفترة غير مكتملة.', 'Weights for this period are incomplete.'],
+  ZERO_BALANCE: ['رصيد الأساس صفر؛ نسب التقييم غير متاحة.', 'The balance basis is zero; ratios are unavailable.'],
+  ZERO_RATIO_BASE: ['مقام إحدى النسب صفر؛ نتيجة الفئة غير متاحة.', 'A ratio denominator is zero; the category result is unavailable.'],
+  MISSING_RECONCILIATION_BENCHMARKS: [
+    'قيم المقارنة المرجعية في ملف Score ليس لها مصدر معتمد مستقل لكل جهة وشهر؛ لذلك فروق المقارنة غير متاحة.',
+    'The Score workbook comparison benchmarks have no approved source per organization and month; benchmark differences are unavailable.',
+  ],
 };
 
 export function scoreCalculationText(data: CollectionScoreDashboard, arabic: boolean): string {
@@ -31,8 +45,8 @@ export function scoreCalculationText(data: CollectionScoreDashboard, arabic: boo
     ? 'تقييم يدوي محفوظ؛ لا يتم استبداله تلقائيًا. الملخص المحسوب غير متاح لهذا السجل.'
     : 'Preserved manual evaluation; never replaced automatically. A calculated summary is unavailable for this record.';
   const scope = arabic
-    ? 'المستحق = مستحقات BKT6 الافتتاحية؛ المدفوع = تحصيل ACT شامل BKT6. سكور الجدول يختلف عن معادلة الإجمالي. الوزن والسكور لا ينطبقان على STAB، وسكور MORE لا يوزع على صفوف BKT6.'
-    : 'Due = opening BKT6 dues; Paid = ACT collections including BKT6. Table scores differ from the overall formula. STAB has no weight/score; MORE is not allocated to BKT6 movement rows.';
+    ? 'الإجمالي = نتيجة BKT1–5 × وزن الرصيد + نتيجة BKT6 المستحقة × وزنها؛ الافتراضيان 90% و10%. حدود 200% واستثناء FWD في BKT1 مطبقة حسب موضعها في ملف Excel، وجدول المصالحة يحافظ على صِيَغه المختلفة.'
+    : 'Overall = BKT1–5 balance score × balance weight + BKT6 due score × due weight; workbook defaults are 90% and 10%. The 200% caps and BKT1 FWD exception follow their individual Excel formulas; reconciliation calculations retain their distinct formulas.';
   if (data.calculationStatus === 'CALCULATED') return (arabic ? 'محسوب من مصادر الفترة المعتمدة. ' : 'Calculated from approved period sources. ') + scope;
   const issues = [...new Set((data.calculationIssues ?? []).map(code => {
     if (code.endsWith('_DENOMINATOR_ZERO')) return arabic ? 'تعذر حساب بعض النسب لعدم وجود رصيد أو مستحقات أو نسبة حركة تصلح للقسمة.' : 'Some ratios are unavailable because their balance, dues or movement denominator is zero.';

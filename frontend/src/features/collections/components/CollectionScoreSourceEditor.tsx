@@ -22,7 +22,7 @@ export function CollectionScoreSourceEditor({ organizationId, portfolioType, por
       .then(value => { if (active) setSource(value); }).catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [organizationId, portfolioType, portfolioId, reportingPeriod, retry]);
-  const labels: Record<string, string> = { openingBucket: 'scoreSourceBucket', openingBalance: 'scoreSourceBalance', startingDues: 'scoreSourceDues', payment: 'scoreSourcePayment' };
+  const labels: Record<string, string> = { openingBucket: 'scoreSourceBucket', openingBalance: 'scoreSourceBalance', startingDues: 'scoreSourceDues', payment: 'scoreSourcePayment', movement: 'scoreSourceMovement' };
   return <details className="mb-5 rounded-2xl border border-mis-border bg-white p-4">
     <summary className="cursor-pointer font-semibold text-mis-navy">{ct('scoreConfigureSource')}</summary>
     <p className="my-3 text-sm text-slate-600">{ct('scoreSourceHint')}</p>
@@ -56,7 +56,7 @@ export function CollectionScoreSourceEditor({ organizationId, portfolioType, por
       <details><summary className="cursor-pointer text-sm font-semibold">{ct('scoreSourceColumns')}</summary>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{Object.entries(source.fields).map(([key, value]) => <label key={key} className="space-y-1 text-sm">
           <span>{labels[key] ? ct(labels[key]) : `BKT ${key.slice(4)}`}</span>
-          <input required maxLength={200} disabled={busy} className="h-10 w-full rounded-lg border border-mis-control px-3" value={value} onChange={event => setSource({ ...source, fields: { ...source.fields, [key]: event.target.value } })} />
+          <input required={key !== 'movement'} maxLength={200} disabled={busy} className="h-10 w-full rounded-lg border border-mis-control px-3" value={value} onChange={event => setSource({ ...source, fields: { ...source.fields, [key]: event.target.value } })} />
         </label>)}</div>
       </details>
       <label className="flex items-start gap-2 text-sm"><input type="checkbox" required disabled={busy} checked={complete} onChange={event => setComplete(event.target.checked)} />{ct('scoreSourceComplete')}</label>

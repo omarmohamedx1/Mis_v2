@@ -22,6 +22,61 @@ export interface CollectionScoreBucket {
   score: number | null;
   issues: string[];
   systemCaseCount: number;
+  totalPaid: number | null;
+}
+
+export interface CollectionScoreDetailCell {
+  category: string;
+  actualPercent: number | null;
+  targetPercent: number | null;
+  achievementRatio: number | null;
+  weight: number | null;
+  score: number | null;
+}
+
+export interface CollectionScoreDetailBucket {
+  code: string;
+  balance: number | null;
+  balanceShare: number | null;
+  score: number | null;
+  referenceScore: number | null;
+  referenceDifference: number | null;
+  categories: CollectionScoreDetailCell[];
+}
+
+export interface CollectionScoreDueAnalysis {
+  totalDues: number | null;
+  caseCount: number | null;
+  targetPercent: number | null;
+  targetBalance: number | null;
+  paid: number | null;
+  actualPercent: number | null;
+  achievementRatio: number | null;
+  score: number | null;
+  weight: number | null;
+}
+
+export interface CollectionScoreWorkbookAnalysis {
+  totalOutstanding: number | null;
+  totalPaid: number | null;
+  bkt1To5CaseCount: number | null;
+  nonForwardCaseCount: number | null;
+  nonForwardShareWithinBkt1To5: number | null;
+  totalCaseCount: number | null;
+  nonForwardShareOfTotalCases: number | null;
+  balanceScore: number | null;
+  dueScore: number | null;
+  scoreAll: number | null;
+  detailedScore: number | null;
+  balanceWeight: number | null;
+  balanceContribution: number | null;
+  dueWeight: number | null;
+  dueContribution: number | null;
+  detailedFinalScore: number | null;
+  referenceScore: number | null;
+  referenceDifference: number | null;
+  detailedBuckets: CollectionScoreDetailBucket[];
+  due: CollectionScoreDueAnalysis;
 }
 
 export interface CollectionScoreOrganization {
@@ -64,8 +119,10 @@ export interface CollectionScoreDashboard {
     unclassifiedCaseCount: number;
     upperTableScore: number | null;
     unmappedSystemCaseCount: number;
+    totalOutstanding: number | null;
   };
   buckets: CollectionScoreBucket[];
+  workbookAnalysis: CollectionScoreWorkbookAnalysis | null;
 }
 
 export interface CollectionScorePeriods {

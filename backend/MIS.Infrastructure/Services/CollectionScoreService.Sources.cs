@@ -16,7 +16,8 @@ public sealed partial class CollectionScoreService
     {
         ["openingBucket"] = "Current BKT", ["openingBalance"] = "Current Balance", ["startingDues"] = "StartingTotal Dues",
         ["payment"] = "Payment", ["dues0"] = "BKT0", ["dues1"] = "BKT1", ["dues2"] = "BKT2",
-        ["dues3"] = "BKT3", ["dues4"] = "BKT4", ["dues5"] = "BKT5"
+        ["dues3"] = "BKT3", ["dues4"] = "BKT4", ["dues5"] = "BKT5",
+        ["movement"] = "BKT-Follow Rate"
     };
     private static string SourceVersion(string json) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     private static string Fingerprint(IEnumerable<(Guid Id, string? Raw)> rows) => SourceVersion(string.Join('|',
@@ -72,9 +73,14 @@ public sealed partial class CollectionScoreService
             .ToArrayAsync(token);
         var json = JsonNode.Parse(portfolio.SettingsJson);
         var source = json?["scorePeriods"]?[FormatPeriod(period)];
+        var fields = DefaultFields.ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal);
+        var savedFields = source?["fields"]?.Deserialize<Dictionary<string, string>>();
+        if (savedFields is not null)
+            foreach (var item in savedFields.Where(item => fields.ContainsKey(item.Key)))
+                fields[item.Key] = item.Value;
         return new(SourceVersion(portfolio.SettingsJson), imports, source?["openingImportId"]?.GetValue<Guid>(),
             source?["paymentSource"]?.GetValue<string>() ?? "SYSTEM",
-            source?["fields"]?.Deserialize<Dictionary<string, string>>() ?? DefaultFields);
+            fields);
     }
 
     public async Task SaveSourceAsync(Guid organizationId, string portfolioType, Guid portfolioId,
@@ -86,9 +92,11 @@ public sealed partial class CollectionScoreService
         var period = ParsePeriod(request.ReportingPeriod);
         if (!request.CompleteOpeningPopulation || !request.PaymentsReconciled || request.PaymentSource is not ("SYSTEM" or "IMPORT"))
             throw new HrValidationException("Declare a complete opening population and reconciled period payment source.");
-        if (request.Fields.Count != DefaultFields.Count || request.Fields.Any(item => !DefaultFields.ContainsKey(item.Key) ||
-                string.IsNullOrWhiteSpace(item.Value) || item.Value.Length > 200))
-            throw new HrValidationException("Supply the opening bucket, balance, starting dues, payment and six dues-band column names.");
+        var requiredFields = DefaultFields.Keys.Where(key => key != "movement").ToHashSet(StringComparer.Ordinal);
+        if (request.Fields.Keys.Any(key => !DefaultFields.ContainsKey(key)) ||
+            requiredFields.Any(key => !request.Fields.ContainsKey(key)) ||
+            request.Fields.Any(item => (item.Key != "movement" && string.IsNullOrWhiteSpace(item.Value)) || item.Value.Length > 200))
+            throw new HrValidationException("Supply valid opening bucket, balance, starting dues, payment and six dues-band column names.");
         await using var transaction = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
         var portfolio = await _db.CollectionPortfolios.SingleAsync(item => item.Id == portfolioId, token);
         if (SourceVersion(portfolio.SettingsJson) != request.ExpectedVersion)
@@ -169,15 +177,17 @@ public sealed partial class CollectionScoreService
             string Read(string key, string fallback) => CollectionFileRowMapper.SnapshotValue(values, Field(key, fallback));
             decimal? Money(string value) => decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) && amount >= 0 ? amount : null;
             var bucket = CollectionScoreCalculator.ParseBucket(Read("openingBucket", "Current BKT"));
-            if (bucket == 0) bucket = null;
             var balance = Money(Read("openingBalance", "Current Balance"));
             var dues = Money(Read("startingDues", "StartingTotal Dues"));
             decimal? paid = !reconciled ? null : paymentSource == "SYSTEM" ? payments.GetValueOrDefault(item.Id)
                 : paymentSource == "IMPORT" ? Money(Read("payment", "Payment")) : null;
             var bands = Enumerable.Range(0, 6).Select(band => Money(Read($"dues{band}", $"BKT{band}"))).ToArray();
-            string? movement = bucket.HasValue && paid.HasValue && bands.All(band => band.HasValue)
-                ? CollectionScoreCalculator.Movement(bucket.Value, CollectionScoreCalculator.EndingBucket(bucket.Value, paid.Value, bands.Select(band => band!.Value).ToArray()))
-                : null;
+            var movementValue = Read("movement", string.Empty);
+            var movement = CollectionScoreCalculator.ParseMovement(movementValue);
+            if (string.IsNullOrWhiteSpace(movementValue) && bucket is >= 1 and <= 6 &&
+                paid.HasValue && bands.All(band => band.HasValue))
+                movement = CollectionScoreCalculator.Movement(bucket.Value,
+                    CollectionScoreCalculator.EndingBucket(bucket.Value, paid.Value, bands.Select(band => band!.Value).ToArray()));
             return new CollectionScoreCalculator.CaseInput(bucket, balance, movement, dues, paid);
         }).ToArray();
         return new(inputs, true, systemCases.Length, systemBuckets);

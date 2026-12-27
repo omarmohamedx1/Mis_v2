@@ -149,7 +149,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                            item.ReportingPeriod == period)
             .ToArrayAsync(token);
         var source = await LoadSourceAsync(organizationId, portfolioId, portfolio.SettingsJson, period, token);
-        var useReferenceDefaults = UsesReferenceDefaults(portfolio.SettingsJson, period, storedValues.Length > 0);
+        var useReferenceDefaults = UsesReferenceDefaults(portfolio.SettingsJson, period);
         var buckets = BucketCodes.Select(code =>
         {
             var rows = storedValues.Where(item => item.Bucket == code).ToArray();
@@ -170,13 +170,66 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                 with { SystemCaseCount = source.SystemBuckets.GetValueOrDefault(int.Parse(code[3..], CultureInfo.InvariantCulture)) };
         }).ToArray();
 
-        // A single legacy/manual row takes precedence over the whole calculated month.
-        var calculation = storedValues.Length > 0 ? null
-            : await CalculateAsync(organizationId, portfolioId, period, portfolio.CurrencyCode, token);
-        if (calculation is not null && calculation.Buckets.Count > 0)
-            buckets = calculation.Buckets.Select(b => new CollectionScoreBucketDto($"BKT{b.Bucket}", string.Empty,
-                b.Cells.Select(c => new CollectionScoreCellDto(c.Category, c.CaseCount, c.ActualBalance,
-                    c.TargetPercent, c.TargetBalance, c.Missing, c.Percent, c.Weight, c.ActualVsTarget, c.Score)).ToArray())).ToArray();
+        var actCalculation = _actEnabled && storedValues.Length == 0
+            ? await CalculateAsync(organizationId, portfolioId, period, portfolio.CurrencyCode, token)
+            : null;
+        if (actCalculation is { Buckets.Count: > 0 })
+            buckets = actCalculation.Buckets.Select(bucket => new CollectionScoreBucketDto($"BKT{bucket.Bucket}", string.Empty,
+                bucket.Cells.Select(cell => new CollectionScoreCellDto(cell.Category, cell.CaseCount, cell.ActualBalance,
+                    cell.TargetPercent, cell.TargetBalance, cell.Missing, cell.Percent, cell.Weight, cell.ActualVsTarget,
+                    cell.Score)).ToArray())).ToArray();
+
+        if (_actEnabled)
+        {
+            return new CollectionScoreDashboardDto(
+                new CollectionScoreOrganizationDto(
+                    organization.Id,
+                    organization.Code,
+                    organization.NameArabic,
+                    organization.NameEnglish,
+                    organization.OrganizationType,
+                    string.IsNullOrWhiteSpace(organization.LogoStorageKey) ? null : CollectionsBrandingService.LogoUrl(organization.Id)),
+                normalizedPortfolio,
+                new CollectionScorePortfolioDto(portfolio.Id, portfolio.OrganizationId, portfolio.Code, portfolio.NameArabic,
+                    portfolio.NameEnglish, portfolio.CurrencyCode, portfolio.PrimaryClassification, portfolio.SubClassification),
+                FormatPeriod(period),
+                CanEdit(),
+                new CollectionScoreSummaryDto(
+                    actCalculation?.TotalDueAmount ?? (source.Available && source.Cases.All(item => item.Dues.HasValue)
+                        ? source.Cases.Sum(item => item.Dues!.Value) : null),
+                    actCalculation?.Paid ?? (source.Available && source.Cases.All(item => item.Paid.HasValue)
+                        ? source.Cases.Sum(item => item.Paid!.Value) : null),
+                    actCalculation?.ScoreAll,
+                    source.SystemCount,
+                    source.Cases.Length,
+                    source.Cases.Count(item => item.Bucket is null || item.Movement is null && item.Bucket != 6),
+                    buckets.Where(item => item.Code != "BKT6").All(item => item.Score.HasValue)
+                        ? buckets.Where(item => item.Code != "BKT6").Sum(item => item.Score!.Value) : null,
+                    source.SystemCount - source.SystemBuckets.Values.Sum()),
+                buckets,
+                actCalculation?.Status ?? "MANUAL",
+                actCalculation?.Issues ?? ["MANUAL_PRESERVED"],
+                actCalculation?.Buckets.Count > 0 ? ActScoreEngine.ModelVersion : null,
+                CanEdit() && !await HasFrozenScoreAsync(organizationId, normalizedPortfolio, portfolioId, period,
+                    storedValues.Length > 0, token),
+                useReferenceDefaults);
+        }
+
+        var workbookAnalysis = CollectionScoreCalculator.AnalyzeWorkbook(buckets, source.Cases, source.Available);
+        var calculationIssues = buckets.SelectMany(item => item.Issues ?? [])
+            .Concat(!_actEnabled && normalizedPortfolio == "ACT" && !source.Available
+                ? new[] { "ACT_NOT_ENABLED" }
+                : Array.Empty<string>())
+            .Append("MISSING_RECONCILIATION_BENCHMARKS")
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var fullyCalculated = workbookAnalysis.ScoreAll.HasValue &&
+            workbookAnalysis.TotalOutstanding.HasValue && workbookAnalysis.TotalPaid.HasValue &&
+            workbookAnalysis.DetailedFinalScore.HasValue &&
+            buckets.All(item => item.Issues?.Contains("MISSING_TARGETS") != true &&
+                item.Issues?.Contains("MISSING_WEIGHTS") != true);
+        var calculationStatus = !source.Available ? "UNAVAILABLE"
+            : fullyCalculated && calculationIssues.Length == 1 ? "CALCULATED" : "PARTIAL";
 
         return new CollectionScoreDashboardDto(
             new CollectionScoreOrganizationDto(
@@ -191,19 +244,21 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             FormatPeriod(period),
             CanEdit(),
             new CollectionScoreSummaryDto(
-                calculation?.TotalDueAmount ?? (source.Available && source.Cases.All(item => item.Dues.HasValue) ? source.Cases.Sum(item => item.Dues!.Value) : null),
-                calculation?.Paid ?? (source.Available && source.Cases.All(item => item.Paid.HasValue) ? source.Cases.Sum(item => item.Paid!.Value) : null),
-                calculation?.ScoreAll, source.SystemCount, source.Cases.Length,
-                source.Cases.Count(item => item.Bucket is null || item.Movement is null && item.Bucket != 6),
-                buckets.Where(item => item.Code != "BKT6").All(item => item.Score.HasValue)
-                    ? buckets.Where(item => item.Code != "BKT6").Sum(item => item.Score!.Value) : null,
-                source.SystemCount - source.SystemBuckets.Values.Sum()),
+                workbookAnalysis.Due.TotalDues,
+                workbookAnalysis.TotalPaid,
+                workbookAnalysis.ScoreAll, source.SystemCount, source.Cases.Length,
+                source.Cases.Count(item => item.Bucket is null ||
+                    item.Bucket is >= 1 and <= 5 && item.Movement is null),
+                workbookAnalysis.BalanceScore,
+                source.SystemCount - source.SystemBuckets.Values.Sum(),
+                workbookAnalysis.TotalOutstanding),
             buckets,
-            calculation?.Status ?? "MANUAL",
-            calculation?.Issues ?? ["MANUAL_PRESERVED"],
-            calculation?.Buckets.Count > 0 ? ActScoreEngine.ModelVersion : null,
+            calculationStatus,
+            calculationIssues,
+            CollectionScoreCalculator.FormulaVersion,
             CanEdit() && !await HasFrozenScoreAsync(organizationId, normalizedPortfolio, portfolioId, period, storedValues.Length > 0, token),
-            useReferenceDefaults);
+            useReferenceDefaults,
+            workbookAnalysis);
     }
 
     public async Task<CollectionScorePeriodsDto> GetPeriodsAsync(Guid organizationId, string portfolioType, Guid portfolioId, CancellationToken token)
@@ -367,7 +422,7 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                 null,
                 null,
                 null,
-                category is "STAB" or "MORE" ? null : requested.Weight,
+                category == "STAB" ? null : requested.Weight,
                 null,
                 null,
                 modifiedAt,
@@ -487,6 +542,8 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             if (NormalizeCategory(cell.Category) != "STAB") ValidatePercentage(cell.TargetPercent, "% Target");
             if (cell.Weight < 0)
                 throw new HrValidationException("Weight cannot be negative.");
+            if (bucket == "BKT6" && NormalizeCategory(cell.Category) == "MORE")
+                ValidatePercentage(cell.Weight, "Due score weight");
             ValidatePrecision(cell.TargetPercent, 4, "% Target");
             ValidatePrecision(cell.Weight, 6, "Weight");
             EnsureDatabaseRange(cell.Weight, 12, "Weight");
@@ -556,10 +613,9 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
 
     private static CollectionScoreCellDto DefaultCell(string bucket, string category)
     {
-        // Legacy reference defaults are opt-in per period; an explicit zero remains an override.
         (decimal? Target, decimal? Weight) defaults = (bucket, category) switch
         {
-            ("BKT1", "NORM") => (10m, null),
+            ("BKT1", "NORM") => (10m, 0m),
             ("BKT1", "FWD") => (45m, 10m),
             ("BKT2", "BWD") => (20m, 9m),
             ("BKT2", "NORM") => (10m, 4m),
@@ -573,9 +629,9 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             ("BKT5", "BWD") => (10m, 7m),
             ("BKT5", "NORM") => (5m, 3m),
             ("BKT5", "FWD") => (90m, 6m),
+            ("BKT6", "MORE") => (4m, 10m),
             _ => (null, null),
         };
-        // STAB remains the calculated residual; no BKT6 values were supplied in the image.
         return new(category, null, null, defaults.Target, null, null, null, defaults.Weight, null, null);
     }
 

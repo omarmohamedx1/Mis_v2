@@ -67,12 +67,12 @@ public sealed class CollectionScorePostgresTests
             {
                 var type = p.PrimaryClassification ?? "GENERAL";
                 var result = await service.GetDashboardAsync(org.Id, type, p.Id, "2026-11", default);
-                Assert.True(result.CanEditTargets); Assert.False(result.UsesReferenceDefaults);
+                Assert.True(result.CanEditTargets); Assert.True(result.UsesReferenceDefaults);
                 Assert.Equal(new[] { "STAB", "NORM", "FWD" }, result.Buckets.First().Categories.Select(x => x.Category));
                 Assert.Equal("MORE", result.Buckets.Last().Categories.Single().Category);
             }
             var main = portfolios.First();
-            var opening = new StringBuilder("Account No,Current BKT,Current Balance,StartingTotal Dues,Payment,BKT0,BKT1,BKT2,BKT3,BKT4,BKT5\n");
+            var opening = new StringBuilder("Account No,Customer Name,Current BKT,Current Balance,StartingTotal Dues,Payment,BKT0,BKT1,BKT2,BKT3,BKT4,BKT5\n");
             var cases = new List<CollectionCase>();
             foreach (var paid in new[] { 0, 16 })
             {
@@ -81,7 +81,7 @@ public sealed class CollectionScorePostgresTests
                 var item = new CollectionCase(main.Id, customer.Id, Guid.NewGuid().ToString("N"), "ACCOUNT-"+paid, 100, 16, 16, 40, bucket.Id, now);
                 item.ApplyImportedDeskFields(null, null, "BKT2");
                 db.AddRange(customer, bucket, item); cases.Add(item);
-                var line = $"{item.AccountReference},BKT2,100,16,{paid},1,5,5,5,0,0\n";
+                var line = $"{item.AccountReference},Synthetic,BKT2,100,16,{paid},1,5,5,5,0,0\n";
                 opening.Append(line); if (paid == 0) opening.Append(line); // identical duplicate must count once
                 if (paid > 0)
                 {
@@ -115,9 +115,10 @@ public sealed class CollectionScorePostgresTests
             await Assert.ThrowsAsync<HrConflictException>(() => service.SaveBucketAsync(org.Id, "ACT", main.Id, "BKT2", request, default));
             db.ChangeTracker.Clear();
             var otherMonth = await service.GetDashboardAsync(org.Id, "ACT", main.Id, "2026-12", default);
-            Assert.Null(otherMonth.Summary.Paid); Assert.False(otherMonth.UsesReferenceDefaults);
+            Assert.Null(otherMonth.Summary.Paid); Assert.True(otherMonth.UsesReferenceDefaults);
             var sibling = await service.GetDashboardAsync(org.Id, "ACT", portfolios[1].Id, "2026-11", default);
-            Assert.Null(sibling.Summary.Paid); Assert.All(sibling.Buckets.SelectMany(x => x.Categories), x => Assert.Null(x.TargetPercent));
+            Assert.Null(sibling.Summary.Paid);
+            Assert.Equal(20m, sibling.Buckets.Single(x => x.Code == "BKT2").Categories.Single(x => x.Category == "BWD").TargetPercent);
             Assert.Equal(4, (await service.GetHistoryAsync(org.Id, "ACT", main.Id, "2026-11", "BKT2", 1, 50, default)).Count);
             var badSource = await service.GetSourceAsync(org.Id, "ACT", portfolios[1].Id, "2026-11", default);
             await Assert.ThrowsAsync<HrValidationException>(() => service.SaveSourceAsync(org.Id, "ACT", portfolios[1].Id,

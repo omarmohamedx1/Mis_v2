@@ -22,11 +22,62 @@ public sealed record CollectionScoreBucketDto(
     decimal? Weight = null,
     decimal? Score = null,
     IReadOnlyCollection<string>? Issues = null,
-    int SystemCaseCount = 0);
+    int SystemCaseCount = 0,
+    decimal? TotalPaid = null);
 
 public sealed record CollectionScoreSummaryDto(decimal? TotalDueAmount, decimal? Paid, decimal? ScoreAll,
     int SystemCaseCount = 0, int PeriodCaseCount = 0, int UnclassifiedCaseCount = 0, decimal? UpperTableScore = null,
-    int UnmappedSystemCaseCount = 0);
+    int UnmappedSystemCaseCount = 0, decimal? TotalOutstanding = null);
+
+public sealed record CollectionScoreDetailCellDto(
+    string Category,
+    decimal? ActualPercent,
+    decimal? TargetPercent,
+    decimal? AchievementRatio,
+    decimal? Weight,
+    decimal? Score);
+
+public sealed record CollectionScoreDetailBucketDto(
+    string Code,
+    decimal? Balance,
+    decimal? BalanceShare,
+    decimal? Score,
+    decimal? ReferenceScore,
+    decimal? ReferenceDifference,
+    IReadOnlyCollection<CollectionScoreDetailCellDto> Categories);
+
+public sealed record CollectionScoreDueAnalysisDto(
+    decimal? TotalDues,
+    int? CaseCount,
+    decimal? TargetPercent,
+    decimal? TargetBalance,
+    decimal? Paid,
+    decimal? ActualPercent,
+    decimal? AchievementRatio,
+    decimal? Score,
+    decimal? Weight);
+
+public sealed record CollectionScoreWorkbookAnalysisDto(
+    decimal? TotalOutstanding,
+    decimal? TotalPaid,
+    int? Bkt1To5CaseCount,
+    int? NonForwardCaseCount,
+    decimal? NonForwardShareWithinBkt1To5,
+    int? TotalCaseCount,
+    decimal? NonForwardShareOfTotalCases,
+    decimal? BalanceScore,
+    decimal? DueScore,
+    decimal? ScoreAll,
+    decimal? DetailedScore,
+    decimal? BalanceWeight,
+    decimal? BalanceContribution,
+    decimal? DueWeight,
+    decimal? DueContribution,
+    decimal? DetailedFinalScore,
+    decimal? ReferenceScore,
+    decimal? ReferenceDifference,
+    IReadOnlyCollection<CollectionScoreDetailBucketDto> DetailedBuckets,
+    CollectionScoreDueAnalysisDto Due);
 
 public sealed record CollectionScoreOrganizationDto(
     Guid Id,
@@ -58,7 +109,8 @@ public sealed record CollectionScoreDashboardDto(
     IReadOnlyCollection<string>? CalculationIssues = null,
     string? CalculationVersion = null,
     bool CanEditTargets = false,
-    bool UsesReferenceDefaults = false);
+    bool UsesReferenceDefaults = false,
+    CollectionScoreWorkbookAnalysisDto? WorkbookAnalysis = null);
 
 public sealed record CollectionScorePeriodsDto(string CurrentPeriod, IReadOnlyCollection<string> Periods);
 

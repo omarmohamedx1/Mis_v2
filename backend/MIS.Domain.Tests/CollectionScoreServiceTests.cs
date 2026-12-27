@@ -30,8 +30,9 @@ public sealed class CollectionScoreServiceTests
         var directory = await f.Service.GetAllPortfoliosAsync(org.Id, default);
         Assert.Single(directory); Assert.Null(directory.Single().PrimaryClassification);
         var result = await f.Service.GetDashboardAsync(org.Id, "GENERAL", portfolio.Id, "2026-11", default);
-        Assert.Equal(6, result.Buckets.Count); Assert.True(result.CanEditTargets); Assert.False(result.UsesReferenceDefaults);
-        Assert.All(result.Buckets.SelectMany(x => x.Categories), x => { Assert.Null(x.TargetPercent); Assert.Null(x.Weight); Assert.Null(x.Score); });
+        Assert.Equal(6, result.Buckets.Count); Assert.True(result.CanEditTargets); Assert.True(result.UsesReferenceDefaults);
+        Assert.All(result.Buckets.SelectMany(x => x.Categories), x => Assert.Null(x.Score));
+        Assert.Equal(20m, result.Buckets.Single(x => x.Code == "BKT2").Categories.Single(x => x.Category == "BWD").TargetPercent);
         Assert.Null(result.Summary.Paid); Assert.Null(result.Summary.UpperTableScore);
         Assert.Null(portfolio.PrimaryClassification); Assert.Empty(await f.Db.CollectionScoreValues.ToArrayAsync());
         await Assert.ThrowsAsync<HrNotFoundException>(() => f.Service.GetDashboardAsync(org.Id, "ACT", portfolio.Id, "2026-11", default));
@@ -128,12 +129,12 @@ public sealed class CollectionScoreServiceTests
         await using var f = new Fixture();
         f.Case(f.Main, f.Import.Id, 16); await f.Db.SaveChangesAsync();
         var empty = await f.Service.GetDashboardAsync(f.Bank.Id, "ACT", f.Main.Id, "2026-11", default);
-        Assert.True(empty.CanEditTargets); Assert.False(empty.UsesReferenceDefaults);
+        Assert.True(empty.CanEditTargets); Assert.True(empty.UsesReferenceDefaults);
         await f.Bind("2026-11");
         var configured = await f.Service.GetDashboardAsync(f.Bank.Id, "ACT", f.Main.Id, "2026-11", default);
-        Assert.True(configured.CanEditTargets); Assert.False(configured.UsesReferenceDefaults);
+        Assert.True(configured.CanEditTargets); Assert.True(configured.UsesReferenceDefaults);
         Assert.Equal(16m, configured.Summary.Paid);
-        Assert.Contains("MISSING_TARGETS", configured.Buckets.Single(x => x.Code == "BKT2").Issues!);
+        Assert.DoesNotContain("MISSING_TARGETS", configured.Buckets.Single(x => x.Code == "BKT2").Issues!);
         Assert.Single(await f.Db.FinancialAuditLogs.Where(x => x.Action == "CollectionScoreSourceConfigured").ToArrayAsync());
     }
 
@@ -146,7 +147,7 @@ public sealed class CollectionScoreServiceTests
         var dashboard = await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default);
         var expected = new (string Bucket, decimal Stab, decimal? BwdTarget, decimal NormTarget, decimal FwdTarget, decimal? BwdWeight, decimal? NormWeight, decimal FwdWeight)[]
         {
-            ("BKT1", 45, null, 10, 45, null, null, 10),
+            ("BKT1", 45, null, 10, 45, null, 0, 10),
             ("BKT2", 30, 20, 10, 40, 9, 4, 17),
             ("BKT3", 20, 15, 10, 55, 9, 3, 16),
             ("BKT4", 5, 10, 5, 80, 7, 3, 6),
@@ -171,7 +172,8 @@ public sealed class CollectionScoreServiceTests
             Assert.DoesNotContain("MISSING_WEIGHTS", bucket.Issues!);
             Assert.All(cells.Values, cell => { Assert.Null(cell.CaseCount); Assert.Null(cell.ActualBalance); Assert.Null(cell.Score); });
         }
-        Assert.Null(dashboard.Buckets.Single(item => item.Code == "BKT6").Categories.Single().TargetPercent);
+        Assert.Equal(4m, dashboard.Buckets.Single(item => item.Code == "BKT6").Categories.Single().TargetPercent);
+        Assert.Equal(10m, dashboard.Buckets.Single(item => item.Code == "BKT6").Categories.Single().Weight);
         Assert.Empty(await fixture.Db.CollectionScoreValues.ToArrayAsync());
     }
 
@@ -204,12 +206,13 @@ public sealed class CollectionScoreServiceTests
         {
             var dashboard = await fixture.Service.GetDashboardAsync(scope.Item1, scope.Item2, scope.Item3, scope.Item4, default);
             var bwd = dashboard.Buckets.Single(item => item.Code == "BKT2").Categories.Single(item => item.Category == "BWD");
-            Assert.Null(bwd.TargetPercent); Assert.Null(bwd.Weight);
+            Assert.Equal(20m, bwd.TargetPercent); Assert.Equal(9m, bwd.Weight);
+            Assert.NotEqual(25m, bwd.TargetPercent);
         }
     }
 
     [Fact]
-    public async Task New_empty_saved_settings_remain_unconfigured_instead_of_inheriting_reference_contracts()
+    public async Task New_empty_saved_settings_keep_editable_workbook_defaults()
     {
         await using var fixture = new Fixture();
         await fixture.Db.SaveChangesAsync();
@@ -221,9 +224,35 @@ public sealed class CollectionScoreServiceTests
         var saved = (await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default))
             .Buckets.Single(item => item.Code == "BKT5");
         var cells = saved.Categories.ToDictionary(item => item.Category);
-        Assert.All(cells.Values, cell => { Assert.Null(cell.TargetPercent); Assert.Null(cell.Weight); });
-        Assert.Contains("MISSING_TARGETS", saved.Issues!);
-        Assert.Contains("MISSING_WEIGHTS", saved.Issues!);
+        Assert.Equal(-5m, cells["STAB"].TargetPercent);
+        Assert.Equal(10m, cells["BWD"].TargetPercent);
+        Assert.Equal(5m, cells["NORM"].TargetPercent);
+        Assert.Equal(90m, cells["FWD"].TargetPercent);
+        Assert.Equal(7m, cells["BWD"].Weight);
+        Assert.Equal(3m, cells["NORM"].Weight);
+        Assert.Equal(6m, cells["FWD"].Weight);
+        Assert.DoesNotContain("MISSING_TARGETS", saved.Issues!);
+        Assert.DoesNotContain("MISSING_WEIGHTS", saved.Issues!);
+    }
+
+    [Fact]
+    public async Task Bkt6_target_and_due_weight_are_editable_and_month_scoped()
+    {
+        await using var fixture = new Fixture();
+        await fixture.Db.SaveChangesAsync();
+        var bkt6 = (await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default))
+            .Buckets.Single(item => item.Code == "BKT6");
+        await fixture.Service.SaveBucketAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "BKT6",
+            new("2026-11", bkt6.Version, [new("MORE", null, null, 6, null, null, null, 20, null, null)]), default);
+        fixture.Db.ChangeTracker.Clear();
+        var saved = (await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default))
+            .Buckets.Single(item => item.Code == "BKT6").Categories.Single();
+        var nextMonth = (await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-12", default))
+            .Buckets.Single(item => item.Code == "BKT6").Categories.Single();
+        Assert.Equal(6m, saved.TargetPercent);
+        Assert.Equal(20m, saved.Weight);
+        Assert.Equal(4m, nextMonth.TargetPercent);
+        Assert.Equal(10m, nextMonth.Weight);
     }
 
     [Fact]
@@ -239,6 +268,7 @@ public sealed class CollectionScoreServiceTests
         var cells = bucket.Categories.ToDictionary(item => item.Category);
         Assert.Equal(45m, cells["STAB"].TargetPercent);
         Assert.Equal(10m, cells["NORM"].TargetPercent);
+        Assert.Equal(0m, cells["NORM"].Weight);
         Assert.Equal(45m, cells["FWD"].TargetPercent);
         Assert.Equal(10m, cells["FWD"].Weight);
         Assert.DoesNotContain("MISSING_TARGETS", bucket.Issues!);
@@ -367,6 +397,20 @@ public sealed class CollectionScoreServiceTests
     }
 
     [Fact]
+    public async Task Workbook_follow_rate_column_overrides_movement_rederivation()
+    {
+        await using var fixture = new Fixture();
+        fixture.Case(fixture.Main, fixture.Import.Id, 16);
+        fixture.Files.Rows[0]["BKT-Follow Rate"] = "Bkt 2-Fwd";
+        await fixture.Db.SaveChangesAsync();
+        await fixture.Bind("2026-11");
+        var bucket = (await fixture.Service.GetDashboardAsync(fixture.Bank.Id, "ACT", fixture.Main.Id, "2026-11", default))
+            .Buckets.Single(item => item.Code == "BKT2");
+        Assert.Equal(1, bucket.Categories.Single(item => item.Category == "FWD").CaseCount);
+        Assert.Equal(0, bucket.Categories.Single(item => item.Category == "NORM").CaseCount);
+    }
+
+    [Fact]
     public async Task Source_cannot_be_bound_to_an_import_from_another_portfolio_or_without_reconciliation()
     {
         await using var fixture = new Fixture();
@@ -407,7 +451,7 @@ public sealed class CollectionScoreServiceTests
             var customer = new CollectionCustomer(portfolio.OrganizationId, Guid.NewGuid().ToString("N"), "Customer", "Customer", Now);
             var bucket = new DelinquencyBucketDefinition(portfolio.OrganizationId, portfolio.Id, "BKT2", "BKT2", "BKT2", 30, 59, 2, Now);
             var item = new CollectionCase(portfolio.Id, customer.Id, Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), 100, 20, 20, 40, bucket.Id, Now);
-            var fields = new Dictionary<string, string> { ["Account No"] = item.AccountReference, ["Current BKT"] = "BKT2", ["Current Balance"] = "100", ["StartingTotal Dues"] = "16",
+            var fields = new Dictionary<string, string> { ["Account No"] = item.AccountReference, ["Customer Name"] = "Test Customer", ["Current BKT"] = "BKT2", ["Current Balance"] = "100", ["StartingTotal Dues"] = "16",
                 ["Payment"] = payment.ToString(System.Globalization.CultureInfo.InvariantCulture), ["BKT0"] = "1", ["BKT1"] = "5", ["BKT2"] = "5", ["BKT3"] = "5", ["BKT4"] = "0", ["BKT5"] = "0" };
             if (portfolio.Id == Main.Id) Files.Rows.Add(fields);
             var raw = JsonSerializer.Serialize(fields);

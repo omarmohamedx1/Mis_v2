@@ -73,7 +73,7 @@ async function addDeskThroughUi(page, organizationId, organizationCode, primary,
   await page.getByLabel('Product / segment').click();
   await page.getByRole('option', { name: new RegExp(sub) }).click();
   await page.getByRole('button', { name: 'Submit', exact: true }).click();
-  await page.getByText('Portfolio is ready. Existing classifications are reused without duplicates.', { exact: true }).waitFor();
+  await page.getByText('Portfolio is ready. Existing classifications are reused without duplicates.', { exact: true }).last().waitFor();
 }
 
 async function editAndSave(page, bucket, values, successText) {
@@ -305,7 +305,8 @@ async function editAndSave(page, bucket, values, successText) {
       assert.equal(await table.locator('tbody tr').count(), rowCount, `${bucket} category rows`);
       assert.equal(await table.locator('thead th').count(), 10, `${bucket} table columns`);
     }
-    assert.equal(await page.getByText('Unavailable', { exact: true }).count(), 3);
+    assert((await page.getByText('Unavailable', { exact: true }).count()) >= 3,
+      'Missing source data must remain unavailable rather than showing zero.');
     await page.getByRole('status').filter({
       hasText: 'Bind a complete opening-month file and reconciled payment source.',
     }).waitFor();
