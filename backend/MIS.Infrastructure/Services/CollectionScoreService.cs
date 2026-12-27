@@ -141,6 +141,8 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
         var normalizedPortfolio = NormalizePortfolio(portfolioType);
         var portfolio = await RequirePortfolioAsync(organizationId, normalizedPortfolio, portfolioId, token);
         var period = ParsePeriod(reportingPeriod);
+        var financialTarget = await BuildFinancialTargetPortfolio(organization, portfolio, normalizedPortfolio, period, token);
+        if (financialTarget.Status is not ("APPROVED" or "CLOSED")) financialTarget = null;
         var storedValues = await _db.CollectionScoreValues.AsNoTracking()
             .Where(item => item.OrganizationId == organizationId &&
                            item.OrganizationType == organization.OrganizationType &&
@@ -212,7 +214,8 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
                 actCalculation?.Buckets.Count > 0 ? ActScoreEngine.ModelVersion : null,
                 CanEdit() && !await HasFrozenScoreAsync(organizationId, normalizedPortfolio, portfolioId, period,
                     storedValues.Length > 0, token),
-                useReferenceDefaults);
+                useReferenceDefaults,
+                FinancialTarget: financialTarget);
         }
 
         var workbookAnalysis = CollectionScoreCalculator.AnalyzeWorkbook(buckets, source.Cases, source.Available);
@@ -258,7 +261,8 @@ public sealed partial class CollectionScoreService : ICollectionScoreService
             CollectionScoreCalculator.FormulaVersion,
             CanEdit() && !await HasFrozenScoreAsync(organizationId, normalizedPortfolio, portfolioId, period, storedValues.Length > 0, token),
             useReferenceDefaults,
-            workbookAnalysis);
+            workbookAnalysis,
+            financialTarget);
     }
 
     public async Task<CollectionScorePeriodsDto> GetPeriodsAsync(Guid organizationId, string portfolioType, Guid portfolioId, CancellationToken token)

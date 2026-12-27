@@ -373,6 +373,35 @@ function ScoreDashboard() {
         ))}
       </section>
 
+      {dashboard.financialTarget && <section aria-label={language === 'ar' ? 'المستهدفات المالية المعتمدة' : 'Approved financial targets'}
+        className="mb-7 rounded-2xl border border-mis-border bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold text-mis-navy">{language === 'ar' ? 'المستهدفات المالية المعتمدة' : 'Approved financial targets'}</h2>
+          <Link className="text-sm font-semibold text-mis-primary" to="/collections/score/targets">
+            {language === 'ar' ? 'لوحة المستهدفات' : 'Target Dashboard'}
+          </Link>
+        </div>
+        <p className="mb-3 text-xs text-slate-500">
+          {language === 'ar'
+            ? 'مقاييس مستقلة عن معادلات التقييم. لا تغيّر مدخلات Score أو أوزانه.'
+            : 'Separate financial metrics; Score formulas, inputs, and weights are unchanged.'}
+        </p>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {[
+            [language === 'ar' ? 'المتأخرات' : 'Arrears', dashboard.financialTarget.arrears],
+            [language === 'ar' ? 'المستهدف' : 'Target Amount', dashboard.financialTarget.targetAmount],
+            [language === 'ar' ? 'المحقق' : 'Achieved', dashboard.financialTarget.achieved],
+            [language === 'ar' ? 'المتبقي' : 'Remaining', dashboard.financialTarget.remaining],
+            [language === 'ar' ? 'نسبة التحقيق' : 'Achievement', dashboard.financialTarget.achievementPercent],
+          ].map(([label, value]) => <article key={String(label)} className="rounded-xl bg-slate-50 p-3">
+            <p className="text-xs font-semibold text-slate-500">{label}</p>
+            <p className="mt-2 text-lg font-bold text-mis-navy" dir="ltr">
+              {value == null ? (language === 'ar' ? 'غير متاح' : 'Unavailable') : `${numberFormat.format(Number(value))}${label === (language === 'ar' ? 'نسبة التحقيق' : 'Achievement') ? '%' : ''}`}
+            </p>
+          </article>)}
+        </div>
+      </section>}
+
       {analysis ? (
         <details className="mb-6 rounded-2xl border border-mis-border bg-white p-4 shadow-sm">
           <summary className="cursor-pointer font-semibold text-mis-navy">{ct('scoreFormulaDetails')}</summary>

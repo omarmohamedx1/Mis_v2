@@ -110,7 +110,8 @@ public sealed record CollectionScoreDashboardDto(
     string? CalculationVersion = null,
     bool CanEditTargets = false,
     bool UsesReferenceDefaults = false,
-    CollectionScoreWorkbookAnalysisDto? WorkbookAnalysis = null);
+    CollectionScoreWorkbookAnalysisDto? WorkbookAnalysis = null,
+    FinancialTargetPortfolioDto? FinancialTarget = null);
 
 public sealed record CollectionScorePeriodsDto(string CurrentPeriod, IReadOnlyCollection<string> Periods);
 

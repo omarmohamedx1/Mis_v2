@@ -74,6 +74,8 @@ public sealed class ApplicationDbContext : DbContext
     public DbSet<ActScorePeriod> ActScorePeriods => Set<ActScorePeriod>();
     public DbSet<BankTargetConfiguration> BankTargetConfigurations => Set<BankTargetConfiguration>();
     public DbSet<BankTargetAudit> BankTargetAudits => Set<BankTargetAudit>();
+    public DbSet<CollectionFinancialTarget> CollectionFinancialTargets => Set<CollectionFinancialTarget>();
+    public DbSet<CollectionFinancialTargetAudit> CollectionFinancialTargetAudits => Set<CollectionFinancialTargetAudit>();
     public DbSet<CollectionScoreAudit> CollectionScoreAudits => Set<CollectionScoreAudit>();
     public DbSet<CollectionImportBatch> CollectionImportBatches => Set<CollectionImportBatch>();
     public DbSet<CollectionImportRow> CollectionImportRows => Set<CollectionImportRow>();

@@ -123,6 +123,7 @@ export interface CollectionScoreDashboard {
   };
   buckets: CollectionScoreBucket[];
   workbookAnalysis: CollectionScoreWorkbookAnalysis | null;
+  financialTarget: import('./financialTargets').FinancialTargetPortfolio | null;
 }
 
 export interface CollectionScorePeriods {

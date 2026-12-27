@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<ICollectionsService, CollectionsService>();
         services.AddScoped<ICollectionScoreService, CollectionScoreService>();
         services.AddScoped<IBankTargetsService, CollectionScoreService>();
+        services.AddScoped<IFinancialTargetsService, CollectionScoreService>();
         services.Configure<ActScoringOptions>(configuration.GetSection("Collections:ActScoring"));
         services.AddScoped<IBanksService, BanksService>();
         services.AddScoped<IBankPortfolioImportService, BankPortfolioImportService>();
