@@ -146,6 +146,11 @@ export function getApiErrorStatus(error: unknown): number | null {
   return axios.isAxiosError(error) ? error.response?.status ?? null : null;
 }
 
+export function getApiErrorTraceId(error: unknown): string | null {
+  if (!axios.isAxiosError<ApiErrorResponse>(error)) return null;
+  return error.response?.data?.traceId ?? null;
+}
+
 export function isNetworkApiError(error: unknown): boolean {
   return axios.isAxiosError(error) && !error.response;
 }

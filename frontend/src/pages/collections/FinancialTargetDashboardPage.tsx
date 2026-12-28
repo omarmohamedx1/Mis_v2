@@ -7,6 +7,15 @@ import { useActionDialog } from '../../components/common/useActionDialog';
 import { useCollectionsLocalization } from '../../features/collections/localization/collectionsTranslations';
 import { bankTargetsService } from '../../features/collections/services/bankTargetsService';
 import type { FinancialTargetDetail, FinancialTargetPortfolio } from '../../features/collections/types/financialTargets';
+import { getApiErrorMessage, getApiErrorStatus, getApiErrorTraceId, isNetworkApiError } from '../../services/apiClient';
+
+interface TargetRequestError {
+  message: string;
+  endpoint: string;
+  status: number | null;
+  traceId: string | null;
+  networkError: boolean;
+}
 
 const currentMonth = () => {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit' }).formatToParts(new Date());
@@ -30,7 +39,7 @@ export function FinancialTargetDashboardPage() {
   const [dashboard, setDashboard] = useState<Awaited<ReturnType<typeof bankTargetsService.financialDashboard>> | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<TargetRequestError | null>(null);
   const [retry, setRetry] = useState(0);
   const { confirm, dialog } = useActionDialog();
 
@@ -54,7 +63,9 @@ export function FinancialTargetDashboardPage() {
       select: ['Select an organization and division to view targets.', 'اختر جهة وقسمًا لعرض المستهدفات.'],
       noRows: ['No organizations match this search.', 'لا توجد جهات تطابق البحث.'],
       loading: ['Loading target data…', 'جارٍ تحميل بيانات المستهدفات…'], retry: ['Retry', 'إعادة المحاولة'],
-      error: ['Could not load or save target data. Please retry.', 'تعذر تحميل بيانات المستهدفات أو حفظها. أعد المحاولة.'],
+      loadError: ['Could not load target data. Retry or share the request details with support.', 'تعذر تحميل بيانات المستهدفات. أعد المحاولة أو أرسل تفاصيل الطلب للدعم.'],
+      networkError: ['No HTTP response was received. Check API availability and browser network access.', 'لم يصل رد HTTP. تحقق من توفر واجهة API واتصال المتصفح.'],
+      request: ['Request', 'الطلب'], reference: ['Reference', 'المرجع'],
       export: ['Export CSV', 'تصدير CSV'], sourceMissing: ['No complete approved monthly ACT-style source is available. Amounts are not treated as zero.', 'لا يوجد مصدر شهري مكتمل ومعتمد بنمط ACT. لا تُعامل القيم غير المتاحة كصفر.'],
       scoreLink: ['Open Score', 'فتح التقييم'], scoreRules: ['Existing Score benchmark settings', 'إعدادات معايير التقييم الحالية'],
       MISSING: ['Not configured', 'غير مُعدّ'], DRAFT: ['Draft', 'مسودة'], REVIEWED: ['In review', 'قيد المراجعة'],
@@ -70,12 +81,24 @@ export function FinancialTargetDashboardPage() {
   };
   const format = (value: number | null | undefined, currency = 'EGP') => value == null ? '—' :
     new Intl.NumberFormat(ar ? 'ar-EG' : 'en-GB', { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
+  const targetRequestError = (cause: unknown, endpoint: string): TargetRequestError => {
+    const fallback = text('loadError');
+    return {
+      message: getApiErrorMessage(cause, fallback),
+      endpoint,
+      status: getApiErrorStatus(cause),
+      traceId: getApiErrorTraceId(cause),
+      networkError: isNetworkApiError(cause),
+    };
+  };
   useEffect(() => {
     let active = true;
-    setLoading(true); setError('');
+    setLoading(true); setError(null);
     bankTargetsService.financialDashboard(period).then(result => {
       if (active) setDashboard(result);
-    }).catch(() => { if (active) setError('error'); }).finally(() => { if (active) setLoading(false); });
+    }).catch(cause => {
+      if (active) setError(targetRequestError(cause, `GET /api/collections/score/targets/financial?period=${encodeURIComponent(period)}`));
+    }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [period, retry]);
 
@@ -92,7 +115,9 @@ export function FinancialTargetDashboardPage() {
         setRates(Object.fromEntries(result.portfolio.segments.map(x => [x.code, x.targetPercent?.toString() ?? ''])));
         setEditing(false);
       }
-    }).catch(() => { if (active) setError('error'); }).finally(() => { if (active) setDetailLoading(false); });
+    }).catch(cause => {
+      if (active) setError(targetRequestError(cause, `GET /api/collections/score/targets/financial/${portfolio.organizationId}/${portfolio.portfolioType}/${portfolio.portfolioId}/${encodeURIComponent(period)}`));
+    }).finally(() => { if (active) setDetailLoading(false); });
     return () => { active = false; };
   }, [portfolio?.portfolioId, period, retry]);
 
@@ -125,7 +150,7 @@ export function FinancialTargetDashboardPage() {
       return { segment: segment.code, targetPercent: value === '' ? null : Number(value) };
     });
     if (parsed.some(x => x.targetPercent != null && (!Number.isFinite(x.targetPercent) || x.targetPercent < 0 || x.targetPercent > 100))) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(null);
     try {
       const result = await bankTargetsService.financialSave({
         organizationId: portfolio.organizationId, portfolioId: portfolio.portfolioId,
@@ -133,13 +158,15 @@ export function FinancialTargetDashboardPage() {
       }, { expectedVersion: detail.portfolio.version, rates: parsed, reason });
       setDetail(result); setPortfolio(result.portfolio); setEditing(false); setReason('');
       setDashboard(await bankTargetsService.financialDashboard(period));
-    } catch { setError('error'); } finally { setBusy(false); }
+    } catch (cause) {
+      setError(targetRequestError(cause, `PUT /api/collections/score/targets/financial/${portfolio.organizationId}/${portfolio.portfolioType}/${portfolio.portfolioId}/${encodeURIComponent(period)}`));
+    } finally { setBusy(false); }
   }
 
   async function action(kind: 'review' | 'approve' | 'close') {
     if (!portfolio || !detail?.portfolio.version || !reason.trim()) return;
     if (!await confirm(`${text(kind)}?`)) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(null);
     try {
       const result = await bankTargetsService.financialAction({
         organizationId: portfolio.organizationId, portfolioId: portfolio.portfolioId,
@@ -147,7 +174,9 @@ export function FinancialTargetDashboardPage() {
       }, kind, detail.portfolio.version, reason);
       setDetail(result); setPortfolio(result.portfolio); setReason('');
       setDashboard(await bankTargetsService.financialDashboard(period));
-    } catch { setError('error'); } finally { setBusy(false); }
+    } catch (cause) {
+      setError(targetRequestError(cause, `POST /api/collections/score/targets/financial/${portfolio.organizationId}/${portfolio.portfolioType}/${portfolio.portfolioId}/${encodeURIComponent(period)}/${kind}`));
+    } finally { setBusy(false); }
   }
 
   const tableRows = detail?.portfolio.segments ?? [];
@@ -191,8 +220,16 @@ export function FinancialTargetDashboardPage() {
       </label>
     </div>
     {loading && <div role="status" className="flex items-center justify-center gap-2 p-12 text-slate-500"><LoadingSpinner className="h-5 w-5" />{text('loading')}</div>}
-    {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{text('error')} <Button fullWidth={false} variant="outline" onClick={() => setRetry(x => x + 1)}>{text('retry')}</Button></div>}
-    {!loading && !filtered.length && <p className="rounded-xl border border-dashed border-mis-control p-8 text-center text-sm text-slate-500">{text('noRows')}</p>}
+    {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+      <p>{error.networkError ? text('networkError') : error.message}</p>
+      <dl className="mt-2 space-y-1 text-xs">
+        <div><dt className="inline font-semibold">{text('request')}: </dt><dd className="inline break-all" dir="ltr">{error.endpoint}</dd></div>
+        {error.status != null && <div><dt className="inline font-semibold">HTTP: </dt><dd className="inline">{error.status}</dd></div>}
+        {error.traceId && <div><dt className="inline font-semibold">{text('reference')}: </dt><dd className="inline" dir="ltr">{error.traceId}</dd></div>}
+      </dl>
+      <Button fullWidth={false} variant="outline" className="mt-3" onClick={() => setRetry(x => x + 1)}>{text('retry')}</Button>
+    </div>}
+    {!loading && !error && !filtered.length && <p className="rounded-xl border border-dashed border-mis-control p-8 text-center text-sm text-slate-500">{text('noRows')}</p>}
     <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
       {filtered.map(group => {
         const organization = group.organization, totals = orgTotals(group.items);
